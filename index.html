@@ -74,7 +74,7 @@ tr.click.on td{background:var(--hover);font-weight:500}
 #dMore{margin:12px auto 0;display:block}
 @media (max-width:640px){#drawer{top:auto;bottom:0;height:85vh;width:100vw;border-left:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;transform:translateY(100%)}.tile .v{font-size:24px}h1{font-size:23px}}
 .hidden{display:none!important}
-.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs{display:flex;flex-wrap:wrap;gap:0 4px;border-bottom:1px solid var(--line)}
 .tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:10px 14px;color:var(--muted);font-weight:500;white-space:nowrap}
 .tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
 #mission{display:flex}
@@ -108,6 +108,7 @@ button.link{border:0;background:none;color:var(--accent);padding:0;text-decorati
 #mTable td.no{color:var(--bad)}
 #mTable td.wait{color:var(--muted)}
 #mTable td.name{color:var(--accent);cursor:pointer}
+#mTable .stick{position:sticky;left:0;background:var(--card);z-index:1}
 </style>
 </head>
 <body>
@@ -148,6 +149,7 @@ button.link{border:0;background:none;color:var(--accent);padding:0;text-decorati
     <button role="tab" data-tab="prescriptive">แนะนำ · Prescriptive</button>
     <button role="tab" data-tab="mission1">Mission#1 · 21–22 พ.ย.</button>
     <button role="tab" data-tab="mission2">Mission#2 · 23–29 พ.ย.</button>
+    <button role="tab" data-tab="mission3">Mission#3 · 30 พ.ย.–8 ม.ค.</button>
   </nav>
 
   <div id="dash" class="hidden" style="display:flex;flex-direction:column;gap:20px">
@@ -898,6 +900,7 @@ window.SX_loadText = loadText; // for testing
 const MISSIONS = {
   mission1: { name: 'Mission#1', from: '2026-11-21', to: '2026-11-22' },
   mission2: { name: 'Mission#2', from: '2026-11-23', to: '2026-11-29' },
+  mission3: { name: 'Mission#3', from: '2026-11-30', to: '2027-01-08' },
 };
 const MISSION_T = 7000;
 const STATUS = { done: 'สำเร็จ', live: 'ยังลุ้นอยู่', fail: 'ไม่ผ่าน' };
@@ -953,7 +956,7 @@ function renderMission() {
   $('mTitle').textContent = `${ms.name}: เดิน ≥${fmt(MISSION_T)} ก้าว ทุกวัน ${thDate(ms.from)} – ${thDate(ms.to)}`;
   $('mNote').textContent = (S.group === 'all' ? 'ทุกฝ่าย' : S.group) + ' · ' + (complete
     ? 'ข้อมูลครบทุกวันของ Mission แล้ว รายชื่อ "สำเร็จ" คือผู้ผ่านเป้าทุกวัน'
-    : `ยังไม่มีข้อมูลของ ${missing.map((k) => `${+k.slice(8)} ${TH_MON[+k.slice(5, 7) - 1]}`).join(', ')} ในไฟล์ · "ยังลุ้นอยู่" คือคนที่ผ่านเป้าทุกวันที่มีข้อมูลแล้ว`) +
+    : `ยังไม่มีข้อมูลของ ${missing.length > 5 ? `${missing.length} วัน (${shortD(missing[0])} – ${shortD(missing[missing.length - 1])})` : missing.map((k) => shortD(k)).join(', ')} ในไฟล์ · "ยังลุ้นอยู่" คือคนที่ผ่านเป้าทุกวันที่มีข้อมูลแล้ว`) +
     ' · วันที่ไม่มีบันทึกของคนนั้นนับเป็นไม่ผ่าน';
   const tiles = [
     ['สำเร็จ (ผ่านครบทุกวัน)', fmt(cnt('done')), complete ? 'Mission ครบแล้ว' : 'รอข้อมูลให้ครบก่อน'],
@@ -967,8 +970,14 @@ function renderMission() {
     d.children[0].textContent = l; d.children[1].textContent = v; d.children[2].textContent = c; return d;
   }));
   const head = document.createElement('tr');
-  ['#', 'ชื่อ-นามสกุล', 'groupName', ...days.map((k) => `${TH_DOW[dowOf(k)]} ${+k.slice(8)}/${+k.slice(5, 7)}`), 'วันที่ผ่าน', 'สถานะ'].forEach((t, i) => {
-    const th = document.createElement('th'); th.textContent = t; if (i === 0 || (i >= 3 && i < 3 + days.length) || i === 3 + days.length) th.className = 'n'; head.append(th);
+  // long missions: one column per day that already has data, plus one column counting the days still to come
+  const long = days.length > 10;
+  S.MS.shown = long ? days.filter((k) => avail.has(k)) : days;
+  S.MS.long = long;
+  const shown = S.MS.shown;
+  const heads = ['#', 'ชื่อ-นามสกุล', 'groupName', ...shown.map((k) => `${TH_DOW[dowOf(k)]} ${+k.slice(8)}/${+k.slice(5, 7)}`)].concat(long ? ['รอข้อมูล'] : [], ['วันที่ผ่าน', 'สถานะ']);
+  heads.forEach((t, i) => {
+    const th = document.createElement('th'); th.textContent = t; if (i === 0 || (i >= 3 && i < heads.length - 1)) th.className = 'n'; if (i === 1) th.className = 'stick'; head.append(th);
   });
   $('mTable').tHead.replaceChildren(head);
   renderMissionRows();
@@ -983,20 +992,21 @@ function renderMissionRows() {
     const tr = document.createElement('tr');
     const td = (t, cls) => { const c = document.createElement('td'); c.textContent = t; if (cls) c.className = cls; tr.append(c); return c; };
     td(i + 1, 'n');
-    const nm = td(p.name, 'name'); nm.title = 'ดูแถวข้อมูลของคนนี้';
+    const nm = td(p.name, 'name stick'); nm.title = 'ดูแถวข้อมูลของคนนี้';
     nm.onclick = () => select(p.name, `${p.short} · ${S.MS.ms.name} · ผ่าน ${p.passDays}/${days.length} วัน · ${STATUS[p.status]}`, p.pds);
     td(p.group);
-    for (const k of days) {
+    for (const k of S.MS.shown) {
       const d = p.byDay.get(k);
-      if (d) td(fmt(d.row.steps), 'n ' + (d.row.steps >= MISSION_T ? 'ok' : 'no'));
-      else if (avail.has(k)) td('ไม่บันทึก', 'n no');
+      if (d) { const c = td(S.MS.long ? (d.row.steps / 1000).toFixed(1) + 'k' : fmt(d.row.steps), 'n ' + (d.row.steps >= MISSION_T ? 'ok' : 'no')); c.title = fmt(d.row.steps) + ' ก้าว'; }
+      else if (avail.has(k)) td(S.MS.long ? '–' : 'ไม่บันทึก', 'n no').title = 'ไม่บันทึก';
       else td('รอข้อมูล', 'n wait');
     }
+    if (S.MS.long) td(`${days.length - avail.size} วัน`, 'n wait');
     td(`${p.passDays}/${days.length}`, 'n');
     const st = td(''); const b = document.createElement('span'); b.className = 'badge ' + p.status; b.textContent = STATUS[p.status]; st.append(b);
     frag.append(tr);
   });
-  if (!rows.length) { const tr = document.createElement('tr'); const c = document.createElement('td'); c.colSpan = days.length + 5; c.className = 'note'; c.textContent = S.MS.P.length ? 'ไม่มีรายชื่อตามตัวกรองที่เลือก' : 'ยังไม่มีข้อมูลของช่วง Mission นี้ในไฟล์'; tr.append(c); frag.append(tr); }
+  if (!rows.length) { const tr = document.createElement('tr'); const c = document.createElement('td'); c.colSpan = S.MS.shown.length + (S.MS.long ? 6 : 5); c.className = 'note'; c.textContent = S.MS.P.length ? 'ไม่มีรายชื่อตามตัวกรองที่เลือก' : 'ยังไม่มีข้อมูลของช่วง Mission นี้ในไฟล์'; tr.append(c); frag.append(tr); }
   $('mTable').tBodies[0].replaceChildren(frag);
 }
 
