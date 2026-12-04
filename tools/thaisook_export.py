@@ -172,7 +172,13 @@ def git(*args):
 
 def publish(raw):
     git("pull", "--ff-only", "-q")
-    # trim to the public columns; writes data/<same file name>, replacing the old file
+    # remove every CSV already in data/, so only the new export is published
+    data = os.path.join(ROOT, "data")
+    for name in os.listdir(data):
+        if name.lower().endswith(".csv"):
+            os.remove(os.path.join(data, name))
+            log(f"removed data/{name}")
+    # trim to the public columns; writes data/<file name> and rebuilds the manifest
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "prepare_csv.py"), raw], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
     log(r.stdout.strip() or "prepare_csv: no output")
     if r.returncode:
@@ -180,7 +186,7 @@ def publish(raw):
     if not git("status", "--porcelain", "data").strip():
         log("no change in data/")
         return
-    git("add", "data")
+    git("add", "-A", "data")
     git("commit", "-q", "-m", f"Daily export {dt.date.today():%Y-%m-%d}")
     git("push", "-q", "origin", "HEAD")
     log("pushed to GitHub")
