@@ -297,10 +297,12 @@ button.link{border:0;background:none;color:var(--accent);padding:0;text-decorati
       <ul class="ins" id="pIns"></ul>
     </section>
     <section class="card">
-      <h2>% วันที่ผ่านเป้า: ข้อมูลจริง และคาดการณ์ 7 วันถัดไป</h2>
-      <div class="legend"><span><i class="sw" style="background:var(--accent)"></i>ข้อมูลจริง</span><span><i class="sw" style="background:var(--warn)"></i>คาดการณ์</span><span><i class="sw" style="background:var(--warn);opacity:.25"></i>ช่วงคาดการณ์ 95%</span></div>
+      <h2>% วันที่ผ่านเป้า: ข้อมูลจริง และคาดการณ์ถึงวันสุดท้ายของกิจกรรม</h2>
+      <div class="legend"><span><i class="sw" style="background:var(--accent)"></i>ข้อมูลจริง</span><span><i class="sw" style="background:var(--warn)"></i>คาดการณ์</span><span><i class="sw" style="background:var(--warn);opacity:.25"></i>ช่วงคาดการณ์ 95%</span><span><i class="sw" style="background:var(--wk);opacity:.3"></i>เสาร์-อาทิตย์และวันหยุด</span></div>
       <div class="chart" id="cFc"></div>
       <p class="note" id="fcNote"></p>
+      <h3 style="margin:14px 0 6px;font-size:14px">คาดการณ์รายสัปดาห์</h3>
+      <div class="tw"><table id="tFcW"><thead><tr><th>สัปดาห์</th><th class="n">วัน</th><th class="n">คาด % ผ่านเป้า</th><th class="n">ช่วง 95%</th><th>วันหยุดราชการ</th></tr></thead><tbody></tbody></table></div>
     </section>
     <div class="grid2">
       <section class="card">
@@ -1056,6 +1058,12 @@ const SEG_NAME = { A: 'A ผ่านครบทุกวัน', B: 'B ผ่�
 const KIND = (s) => (/garmin|watch/i.test(s) ? 'นาฬิกา' : /healthfit|thaisooksteps|steps/i.test(s) ? 'โทรศัพท์' : s === 'Manual' ? 'กรอกเอง' : 'ไม่ระบุ');
 const rate = (a) => (a.length ? (a.filter((p) => p.hit).length / a.length) * 100 : NaN);
 const isWk = (k) => { const d = dowOf(k); return d === 0 || d === 6; };
+// Thai public holidays inside the program; used by the Predictive forecast (counted like weekend days)
+const HOLIDAYS = {
+  '2026-12-05': 'วันพ่อแห่งชาติ', '2026-12-07': 'ชดเชยวันพ่อ', '2026-12-10': 'วันรัฐธรรมนูญ',
+  '2026-12-31': 'วันสิ้นปี', '2027-01-01': 'วันขึ้นปีใหม่',
+};
+const isOff = (k) => isWk(k) || !!HOLIDAYS[k];
 const addDays = (k, n) => new Date(Date.parse(k + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const shortD = (k) => `${+k.slice(8)} ${TH_MON[+k.slice(5, 7) - 1]}`;
 const sgn = (v, d = 1) => { const r = +v.toFixed(d); return (r > 0 ? '+' : r < 0 ? '−' : '±') + Math.abs(r).toFixed(d); };
@@ -1264,18 +1272,39 @@ function renderPred(M) {
   enrich(M);
   const end = M.dates[M.ND - 1];
   const next = d3.range(1, 8).map((i) => addDays(end, i));
-  // 1) population forecast of daily % pass
+  // forecast horizon: from the day after the data ends to the last day of the program (at least 7 days)
+  const hz = d3.range(1, Math.max(7, progDays(end, PROGRAM.to) - 1) + 1).map((i) => addDays(end, i));
+  // 1) population forecast of daily % pass; public holidays count like weekend days
   const by = d3.group(M.pds, (p) => p.key);
   const obs = M.dates.map((k, i) => ({ k, i, n: (by.get(k) || []).length, y: rate(by.get(k) || []) })).filter((d) => d.n >= 5 && isFinite(d.y));
-  const beta = obs.length >= 5 ? ols(obs.map((d) => [1, d.i, isWk(d.k) ? 1 : 0]), obs.map((d) => d.y)) : null;
+  const beta = obs.length >= 5 ? ols(obs.map((d) => [1, d.i, isOff(d.k) ? 1 : 0]), obs.map((d) => d.y)) : null;
   let fc = [], sd = 0;
+  const PHI = 0.9;
   if (beta) {
-    const fit = (i, k) => beta[0] + beta[1] * i + beta[2] * (isWk(k) ? 1 : 0);
+    const fit = (i, k) => beta[0] + beta[1] * i + beta[2] * (isOff(k) ? 1 : 0);
     sd = Math.sqrt(d3.sum(obs, (d) => (d.y - fit(d.i, d.k)) ** 2) / Math.max(1, obs.length - 3));
-    fc = next.map((k, j) => { const v = Math.max(0, Math.min(100, fit(M.ND + j, k))); return { k, y: v, lo: Math.max(0, v - 1.96 * sd), hi: Math.min(100, v + 1.96 * sd) }; });
+    // prediction interval widens the further it is from the observed days
+    const tb = d3.mean(obs, (d) => d.i), sxx = d3.sum(obs, (d) => (d.i - tb) ** 2) || 1;
+    // damped trend: the recent slope carries on but fades (x PHI per day), so "same behaviour" does not grow forever
+    let damp = 0;
+    fc = hz.map((k, j) => {
+      damp += Math.pow(PHI, j + 1);
+      const i = M.ND - 1 + damp, raw = fit(i, k), v = Math.max(0, Math.min(100, raw));
+      const se = sd * Math.sqrt(1 + 1 / obs.length + (M.ND + j - tb) ** 2 / sxx);
+      return { k, y: v, lo: Math.max(0, raw - 1.96 * se), hi: Math.min(100, raw + 1.96 * se), hol: HOLIDAYS[k] };
+    });
   }
   drawForecast($('cFc'), obs, fc);
-  $('fcNote').textContent = beta ? `แบบจำลองเส้นตรงตามเวลา + ผลของวันเสาร์-อาทิตย์ · แนวโน้ม ${sgn(beta[1] * 7)} จุดต่อสัปดาห์ · เสาร์-อาทิตย์ต่างจากวันธรรมดา ${sgn(beta[2])} จุด · คิดจาก % ของคนที่บันทึกในแต่ละวัน` : 'ข้อมูลไม่พอสำหรับคาดการณ์ (ต้องมีอย่างน้อย 5 วัน)';
+  const fcHol = fc.filter((d) => d.hol).map((d) => `${shortD(d.k)} ${d.hol}`);
+  $('fcNote').textContent = beta ? `แบบจำลองเส้นตรงตามเวลา + ผลของวันหยุด (เสาร์-อาทิตย์และวันหยุดราชการ) · แนวโน้มที่ผ่านมา ${sgn(beta[1] * 7)} จุดต่อสัปดาห์ ค่อย ๆ ลดลงในช่วงคาดการณ์ (ไม่ถือว่าจะดีขึ้นต่อไปเรื่อย ๆ รวมเพิ่มได้ไม่เกิน ${sgn(beta[1] * PHI / (1 - PHI))} จุด) · วันหยุดต่างจากวันธรรมดา ${sgn(beta[2])} จุด · คิดจาก % ของคนที่บันทึกในแต่ละวัน · ช่วง 95% กว้างขึ้นเมื่อคาดไกลขึ้น${fcHol.length ? ' · วันหยุดที่นับในช่วงคาดการณ์: ' + fcHol.join(', ') : ''}` : 'ข้อมูลไม่พอสำหรับคาดการณ์ (ต้องมีอย่างน้อย 5 วัน)';
+  // weekly summary of the forecast (weeks start Monday)
+  const wks = d3.groups(fc, (d) => addDays(d.k, -((dowOf(d.k) + 6) % 7)));
+  $('tFcW').tBodies[0].replaceChildren(...wks.map(([, W]) => {
+    const tr = document.createElement('tr');
+    [`${shortD(W[0].k)} – ${shortD(W[W.length - 1].k)}`, fmt(W.length), pct(d3.mean(W, (d) => d.y)), `${pct(d3.mean(W, (d) => d.lo))} – ${pct(d3.mean(W, (d) => d.hi))}`, W.filter((d) => d.hol).map((d) => shortD(d.k)).join(', ') || '–']
+      .forEach((t, i) => { const td = document.createElement('td'); td.textContent = t; if (i && i < 4) td.className = 'n'; tr.append(td); });
+    return tr;
+  }));
   // 2) individual probabilities for the next 7 days
   const res = windowProbs(M, end) || [];
   const exp = d3.sum(res, (r) => r.p);
@@ -1295,10 +1324,12 @@ function renderPred(M) {
   } else { $('btNote').textContent = 'ต้องมีข้อมูลอย่างน้อย 14 วันจึงทดสอบย้อนหลังได้'; $('tBt').tBodies[0].replaceChildren(); }
   // tiles + insights
   const last7 = rate(M.pds.filter((p) => p.key > addDays(end, -7)));
-  $('pNote').textContent = `ใช้ข้อมูล ${thDate(S.from)} – ${thDate(end)} · ${S.group === 'all' ? 'ทุกฝ่าย' : S.group} · คาดการณ์ ${shortD(next[0])} – ${shortD(next[6])}${next.includes('2026-11-29') || next.includes('2026-11-23') ? ' (ใกล้เคียงช่วง Mission#2)' : ''}`;
+  $('pNote').textContent = `ใช้ข้อมูล ${thDate(S.from)} – ${thDate(end)} · ${S.group === 'all' ? 'ทุกฝ่าย' : S.group} · คาดการณ์ ${thDate(hz[0])} – ${thDate(hz[hz.length - 1])} (${hz.length} วัน) · โอกาสรายคนคิดสำหรับ 7 วันถัดไป ${shortD(next[0])} – ${shortD(next[6])}`;
+  const fcLast = fc.length ? fc[fc.length - 1] : null;
   const tiles = [
     ['% ผ่านเป้า 7 วันล่าสุด', pct(last7), 'ของคนที่บันทึก'],
-    ['คาดการณ์ 7 วันถัดไป', fc.length ? pct(d3.mean(fc, (d) => d.y)) : '–', fc.length ? `ช่วง 95%: ${pct(d3.mean(fc, (d) => d.lo))} – ${pct(d3.mean(fc, (d) => d.hi))}` : ''],
+    [`คาดการณ์เฉลี่ย ${shortD(hz[0])} – ${shortD(hz[hz.length - 1])}`, fc.length ? pct(d3.mean(fc, (d) => d.y)) : '–', fc.length ? `ช่วง 95%: ${pct(d3.mean(fc, (d) => d.lo))} – ${pct(d3.mean(fc, (d) => d.hi))}` : ''],
+    [`คาดการณ์ ${shortD(hz[hz.length - 1])} (วันสุดท้าย)`, fcLast ? pct(fcLast.y) : '–', fcLast ? `ช่วง 95%: ${pct(fcLast.lo)} – ${pct(fcLast.hi)}` : ''],
     bt && btExp > 0
       ? ['คาดว่าผ่านครบ 7 วันถัดไป', Math.round(exp * (btActual / btExp)) + ' คน', `แบบจำลอง ${exp.toFixed(0)} คน ปรับตามผลทดสอบย้อนหลัง ×${(btActual / btExp).toFixed(2)}`]
       : ['คาดว่าผ่านครบ 7 วันถัดไป', exp.toFixed(0) + ' คน', `จาก ${fmt(res.length)} คน`],
@@ -1308,12 +1339,15 @@ function renderPred(M) {
   const ins = $('pIns'); ins.replaceChildren();
   if (beta) li(ins, beta[1] > 0.15 ? `แนวโน้มดีขึ้น ${sgn(beta[1] * 7)} จุดต่อสัปดาห์ ถ้าคงโมเมนตัมได้ จะผ่านเป้าเพิ่มขึ้นต่อเนื่อง` : beta[1] < -0.15 ? `แนวโน้มลดลง ${sgn(beta[1] * 7)} จุดต่อสัปดาห์ ต้องกระตุ้นก่อนแรงจูงใจหมด` : 'แนวโน้มทรงตัว ถ้าไม่มีกิจกรรมใหม่ ผลจะใกล้เคียงเดิม');
   if (bt) li(ins, `ทดสอบย้อนหลังแล้ว วิธีนี้คาดจำนวนคนผ่านครบ 7 วันได้ ${btExp.toFixed(0)} คน เทียบกับจริง ${btActual} คน ${Math.abs(btExp - btActual) <= Math.max(3, btActual * 0.2) ? 'ใกล้เคียง ใช้วางแผนได้' : 'คลาดเคลื่อนพอสมควร ใช้เป็นแนวทางเท่านั้น'}`);
-  if (beta) {
-    const endIdx = M.ND - 1 + progDays(end, PROGRAM.to) - 1;
-    if (end < PROGRAM.to) {
-      const v = Math.max(0, Math.min(100, beta[0] + beta[1] * endIdx));
-      li(ins, `กิจกรรมเหลืออีก ${progDays(end, PROGRAM.to) - 1} วัน ถึง ${thDate(PROGRAM.to)} ถ้าแนวโน้มเส้นตรงนี้ต่อเนื่อง วันธรรมดาช่วงท้ายกิจกรรมจะผ่านเป้าประมาณ ${pct(v)} · การคาดไกลแบบนี้คลาดเคลื่อนได้มาก โดยเฉพาะช่วงหยุดยาวปีใหม่ ควรดูประกอบกับข้อมูลใหม่ทุกสัปดาห์`);
+  if (beta && fc.length && end < PROGRAM.to) {
+    const wd = fc.filter((d) => !isOff(d.k)), off = fc.filter((d) => isOff(d.k));
+    const ny = fc.filter((d) => d.k >= '2026-12-31' && d.k <= '2027-01-04');
+    li(ins, `ถ้าพฤติกรรมยังเหมือนเดิม ตั้งแต่ ${shortD(hz[0])} ถึง ${thDate(PROGRAM.to)} (${hz.length} วัน) จะผ่านเป้าเฉลี่ยราว ${pct(d3.mean(fc, (d) => d.y))} ของคนที่บันทึก · วันธรรมดา ${wd.length ? pct(d3.mean(wd, (d) => d.y)) : '–'} · วันหยุด ${off.length ? pct(d3.mean(off, (d) => d.y)) : '–'}`);
+    if (ny.some((d) => isOff(d.k))) {
+      const nyOff = ny.filter((d) => isOff(d.k)), wdNear = wd.filter((d) => d.k >= '2026-12-21');
+      li(ins, `ช่วงหยุดปีใหม่ ${shortD(nyOff[0].k)} – ${shortD(nyOff[nyOff.length - 1].k)} (${nyOff.length} วันหยุดติดกัน) คาดว่าผ่านเป้าราว ${pct(d3.mean(nyOff, (d) => d.y))} เทียบกับวันธรรมดาช่วงเดียวกัน ${wdNear.length ? pct(d3.mean(wdNear, (d) => d.y)) : '–'} ควรวางกิจกรรมกระตุ้นไว้ล่วงหน้า · ข้อมูลเดือน พ.ย. ไม่มีหยุดยาว ผลจริงอาจต่ำกว่านี้`);
     }
+    li(ins, `การคาดไกล ${hz.length} วันคลาดเคลื่อนได้มาก ช่วง 95% ของวันสุดท้ายกว้าง ${pct(fcLast.lo)} – ${pct(fcLast.hi)} ควรอัปเดตไฟล์ข้อมูลทุกสัปดาห์เพื่อให้คาดการณ์แม่นขึ้น`);
   }
   li(ins, `คนกลุ่มลุ้น ${bands[1].R.length} คน ถ้าช่วยให้ครึ่งหนึ่งผ่านได้ จะเพิ่มจำนวนคนผ่านครบ 7 วันอีกประมาณ ${Math.round(bands[1].R.length / 2 * (1 - d3.mean(bands[1].R, (r) => r.p) || 0))} คน`);
   // band chart -> list
@@ -1345,7 +1379,7 @@ function showProbList(b, quiet) {
 $('pSearch').oninput = () => S.pBand && showProbList(S.pBand, true);
 function drawForecast(el, obs, fc) {
   const H = 280, m = { t: 14, r: 10, b: 30, l: 8 };
-  const { svg, W } = svgFor(el, H, 'แผนภูมิเส้น % วันที่ผ่านเป้ารายวันและค่าคาดการณ์ 7 วันถัดไป');
+  const { svg, W } = svgFor(el, H, 'แผนภูมิเส้น % วันที่ผ่านเป้ารายวันและค่าคาดการณ์ถึงวันสุดท้ายของกิจกรรม');
   const keys = obs.map((d) => d.k).concat(fc.map((d) => d.k));
   if (!keys.length) return;
   const y = d3.scaleLinear([0, 100], [H - m.b, m.t]);
@@ -1353,9 +1387,16 @@ function drawForecast(el, obs, fc) {
   m.l = measure(yt) + 8;
   const x = d3.scalePoint(keys, [m.l + 6, W - m.r - 6]);
   svg.insert('g', ':first-child').selectAll('line').data([0, 25, 50, 75, 100]).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y).style('stroke', 'var(--grid)');
-  keys.forEach((k) => { if (isWk(k)) svg.insert('rect', ':first-child').attr('x', x(k) - x.step() / 2).attr('width', x.step()).attr('y', m.t).attr('height', H - m.b - m.t).style('fill', 'var(--wk)').style('opacity', 0.07); });
-  const stepL = x.step() >= 22 ? 1 : 2;
-  svg.append('g').selectAll('text').data(keys.filter((k, i) => i % stepL === 0)).join('text').attr('x', x).attr('y', H - m.b + 16).attr('text-anchor', 'middle').text((k) => +k.slice(8));
+  keys.forEach((k) => { if (isOff(k)) svg.insert('rect', ':first-child').attr('x', x(k) - x.step() / 2).attr('width', x.step()).attr('y', m.t).attr('height', H - m.b - m.t).style('fill', 'var(--wk)').style('opacity', 0.07); });
+  const stepL = x.step() >= 22 ? 1 : x.step() >= 11 ? 2 : 7;
+  // label every stepL-th day, plus the 1st of each month with its month name
+  svg.append('g').selectAll('text').data(keys.filter((k, i) => i % stepL === 0 || k.slice(8) === '01')).join('text').attr('x', x).attr('y', H - m.b + 16).attr('text-anchor', 'middle')
+    .text((k) => (k.slice(8) === '01' ? shortD(k) : +k.slice(8))).style('font-weight', (k) => (k.slice(8) === '01' ? 600 : null));
+  if (obs.length && fc.length) {
+    const xe = (x(obs[obs.length - 1].k) + x(fc[0].k)) / 2;
+    svg.append('line').attr('x1', xe).attr('x2', xe).attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--mute)').attr('stroke-dasharray', '2 3');
+    svg.append('text').attr('x', xe + 4).attr('y', m.t + 10).text('คาดการณ์ →').style('fill', 'var(--mute)');
+  }
   if (fc.length) {
     const join = obs.length ? [{ k: obs[obs.length - 1].k, y: obs[obs.length - 1].y, lo: obs[obs.length - 1].y, hi: obs[obs.length - 1].y }].concat(fc) : fc;
     svg.append('path').datum(join).attr('d', d3.area().x((d) => x(d.k)).y0((d) => y(d.lo)).y1((d) => y(d.hi))).style('fill', 'var(--warn)').style('opacity', 0.18);
