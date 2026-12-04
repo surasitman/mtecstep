@@ -143,6 +143,7 @@ button.link{border:0;background:none;color:var(--accent);padding:0;text-decorati
   </div>
 
   <nav class="tabs hidden" id="tabs" role="tablist" aria-label="มุมมอง">
+    <button role="tab" data-tab="nstda">NSTDA Step Challenge 2026</button>
     <button role="tab" data-tab="overview">ภาพรวม</button>
     <button role="tab" data-tab="diagnostic">วินิจฉัย · Diagnostic</button>
     <button role="tab" data-tab="predictive">พยากรณ์ · Predictive</button>
@@ -244,6 +245,32 @@ button.link{border:0;background:none;color:var(--accent);padding:0;text-decorati
         <div class="chart" id="cSource"></div>
       </section>
     </div>
+  </div>
+
+  <div id="nstda" class="hidden panel">
+    <section class="card">
+      <h2>NSTDA Step Challenge 2026: ผลการแข่งขันระหว่างสี (ทั้ง สวทช.)</h2>
+      <p class="note" id="nNote"></p>
+      <div class="tiles" id="nTiles" style="margin-top:12px"></div>
+      <ul class="ins" id="nIns"></ul>
+    </section>
+    <section class="card">
+      <h2>ลำดับคะแนน</h2>
+      <p class="note">คะแนน = จำนวนวันที่เดินครบ 7,000 ก้าวของทุกคนในศูนย์รวมกัน ÷ √N (N = บุคลากรทั้งหมดในศูนย์ตามข้อมูล HR) · เดินครบ 7,000 ก้าวใน 1 วัน = 1 แต้ม (ได้วันละไม่เกิน 1 แต้มต่อคน) · หารด้วย √N เพื่อให้ศูนย์ใหญ่และเล็กแข่งกันได้</p>
+      <div class="chart" id="cNstda"></div>
+      <div class="tw" style="margin-top:10px"><table id="tNstda"><thead><tr><th class="n">อันดับ</th><th>สี (ศูนย์)</th><th class="n">แต้ม (วันครบ 7k)</th><th class="n">N</th><th class="n">√N</th><th class="n">คะแนน</th><th class="n">ห่างจากอันดับก่อนหน้า</th></tr></thead><tbody></tbody></table></div>
+    </section>
+    <section class="card">
+      <h2>ข้อมูลรายสี</h2>
+      <div class="tw"><table id="tNstda2"><thead><tr><th>สี (ศูนย์)</th><th class="n">คนทั้งหมด (N)</th><th class="n">เข้าร่วม</th><th class="n">คิดเป็น</th><th class="n">เดินสะสมรวม (ก้าว)</th><th class="n">ก้าวเฉลี่ยต่อผู้เข้าร่วม</th><th class="n">เฉลี่ยวันครบ 7k (วัน/คน)</th></tr></thead><tbody></tbody></table></div>
+    </section>
+    <section class="card">
+      <h2>รายงานต้นฉบับ (อัปเดตสด)</h2>
+      <p class="note">รายงาน Looker Studio จาก ThaiSook ตัวเลขด้านบนคัดลอกจากรายงานนี้ ถ้ารายงานอัปเดตแล้ว ตัวเลขด้านล่างจะใหม่กว่าตัวเลขด้านบน</p>
+      <div style="margin-top:10px;border:1px solid var(--line);border-radius:10px;overflow:hidden;max-width:520px">
+        <iframe id="nFrame" title="รายงานผลการแข่งขัน NSTDA Step Challenge 2026 จาก ThaiSook" loading="lazy" style="display:block;width:100%;height:1100px;border:0" allowfullscreen sandbox="allow-scripts allow-same-origin allow-popups"></iframe>
+      </div>
+    </section>
   </div>
 
   <div id="diag" class="hidden panel">
@@ -908,9 +935,10 @@ const MISSIONS = {
 };
 const MISSION_T = 7000;
 const STATUS = { done: 'สำเร็จ', live: 'ยังลุ้นอยู่', fail: 'ไม่ผ่าน' };
-const PANELS = { overview: 'dash', diagnostic: 'diag', predictive: 'pred', prescriptive: 'presc' };
+const DEFAULT_TAB = 'nstda';
+const PANELS = { nstda: 'nstda', overview: 'dash', diagnostic: 'diag', predictive: 'pred', prescriptive: 'presc' };
 const validTab = (t) => !!(MISSIONS[t] || PANELS[t]);
-S.tab = validTab(location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+S.tab = validTab(location.hash.slice(1)) ? location.hash.slice(1) : DEFAULT_TAB;
 S.MS = null;
 
 function dayList(a, b) { const out = []; for (let t = Date.parse(a + 'T00:00:00Z'); t <= Date.parse(b + 'T00:00:00Z'); t += 864e5) out.push(new Date(t).toISOString().slice(0, 10)); return out; }
@@ -1024,20 +1052,87 @@ function missionCsv() {
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 
+// ---------- NSTDA Step Challenge 2026: results between colours, copied from the ThaiSook Looker Studio report ----------
+// Update these numbers from https://www.thaisook.org/2026/11/04/nstda-step-challenge/
+const NSTDA = {
+  updated: '2026-12-04T01:05', src: 'https://www.thaisook.org/2026/11/04/nstda-step-challenge/',
+  embed: 'https://lookerstudio.google.com/embed/reporting/d58af2b6-514c-478c-8f9a-dce584e4e635/page/rMnUE',
+  totalSteps: 218562516, participants: 1702,
+  // pts = days with >= 7,000 steps (all people combined), n = all staff (HR), joined = people who joined, steps = total steps
+  teams: [
+    { name: 'สีเหลือง (ศว.)', color: '#eab308', pts: 3393, n: 491, joined: 341, steps: 49104019, mine: true },
+    { name: 'สีส้ม (ศน.)', color: '#f97316', pts: 2453, n: 358, joined: 308, steps: 36932806 },
+    { name: 'สีเขียว (ศช.)', color: '#16a34a', pts: 2508, n: 660, joined: 229, steps: 36811410 },
+    { name: 'สีฟ้า (ศล.)', color: '#38bdf8', pts: 778, n: 118, joined: 99, steps: 12096897 },
+    { name: 'สีน้ำเงิน (สก.)', color: '#2563eb', pts: 1913, n: 716, joined: 224, steps: 30307187 },
+    { name: 'สีแดง (ศอ.)', color: '#dc2626', pts: 1706, n: 601, joined: 230, steps: 25201597 },
+    { name: 'สีม่วง (STIS & บริษัทผู้เช่า)', color: '#9333ea', pts: 1786, n: 715, joined: 267, steps: 28108600 },
+  ],
+};
+function renderNstda() {
+  const T = NSTDA.teams.map((t) => ({ ...t, score: t.pts / Math.sqrt(t.n) })).sort((a, b) => b.score - a.score);
+  T.forEach((t, i) => { t.rank = i + 1; t.gap = i ? T[i - 1].score - t.score : 0; });
+  const upTxt = `${thDate(NSTDA.updated.slice(0, 10))} ${NSTDA.updated.slice(11, 16)} น.`;
+  const a = document.createElement('a'); a.href = NSTDA.src; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'ดูหน้าต้นฉบับ'; a.style.color = 'var(--accent)';
+  $('nNote').replaceChildren(`ข้อมูลจากรายงานผลการแข่งขันของ ThaiSook อัปเดต ${upTxt} · `, a, ' · เป็นข้อมูลทั้ง สวทช. ไม่ขึ้นกับไฟล์ CSV และตัวกรองด้านบน');
+  const me = T.find((t) => t.mine), totalPts = d3.sum(T, (t) => t.pts);
+  const lead = me.rank === 1 ? `นำอันดับ 2 อยู่ ${(me.score - T[1].score).toFixed(2)} คะแนน` : `ตามอันดับ 1 อยู่ ${(T[0].score - me.score).toFixed(2)} คะแนน`;
+  const tiles = [
+    ['จำนวนก้าวสะสมทั้งหมด', fmt(NSTDA.totalSteps), 'ก้าว · ทุกสีรวมกัน'],
+    ['จำนวนคนเข้าร่วม', fmt(NSTDA.participants), `จากบุคลากร ${fmt(d3.sum(T, (t) => t.n))} คน`],
+    ['วันที่เดินครบ 7k รวม', fmt(totalPts), 'คน-วัน · ทุกสีรวมกัน'],
+    [`${me.name}`, `อันดับ ${me.rank}`, `คะแนน ${me.score.toFixed(2)} · ${lead}`],
+  ];
+  $('nTiles').replaceChildren(...tiles.map(([l, v, c]) => { const d = document.createElement('div'); d.className = 'card tile'; d.innerHTML = '<span class="l"></span><span class="v"></span><span class="c"></span>'; d.children[0].textContent = l; d.children[1].textContent = v; d.children[2].textContent = c; return d; }));
+  // insights
+  const ins = $('nIns'); ins.replaceChildren();
+  if (me.rank === 1) {
+    const sec = T[1], need = Math.ceil(me.score * Math.sqrt(sec.n)) - sec.pts;
+    li(ins, `<b>${me.name} นำอันดับ 1</b> คะแนน ${me.score.toFixed(2)} นำ ${sec.name} (${sec.score.toFixed(2)}) อยู่ ${(me.score - sec.score).toFixed(2)} คะแนน · ถ้า ${me.name} ไม่ได้แต้มเพิ่มเลย ${sec.name} ต้องเดินครบ 7k เพิ่มอีกราว ${fmt(need)} คน-วันจึงจะตามทัน`);
+  } else {
+    const need = Math.ceil(T[0].score * Math.sqrt(me.n)) - me.pts;
+    li(ins, `<b>${me.name} อยู่อันดับ ${me.rank}</b> ต้องเดินครบ 7k เพิ่มอีกราว ${fmt(need)} คน-วันจึงจะตามทัน ${T[0].name}`);
+  }
+  li(ins, `ทุก 1 วันที่คนของ ${me.name} เดินครบ 7k ได้คะแนนเพิ่ม ${(1 / Math.sqrt(me.n)).toFixed(3)} · ถ้าผู้เข้าร่วม ${fmt(me.joined)} คนเดินครบทุกวัน จะได้เพิ่มวันละ ${(me.joined / Math.sqrt(me.n)).toFixed(1)} คะแนน`);
+  li(ins, `${me.name} มีผู้เข้าร่วม ${pct((me.joined / me.n) * 100)} ของบุคลากร (${fmt(me.joined)} จาก ${fmt(me.n)} คน) · N นับทุกคนในศูนย์อยู่แล้ว การชวนอีก ${fmt(me.n - me.joined)} คนที่ยังไม่เข้าร่วมมาเดินจึงเพิ่มคะแนนได้โดยตัวหารไม่เพิ่ม`);
+  const perJ = T.slice().sort((x, y) => y.pts / y.joined - x.pts / x.joined);
+  const perN = T.slice().sort((x, y) => y.joined / y.n - x.joined / x.n);
+  li(ins, `เฉลี่ยวันครบ 7k ต่อผู้เข้าร่วมสูงสุดคือ ${perJ[0].name} ${(perJ[0].pts / perJ[0].joined).toFixed(2)} วัน/คน (${me.name} อยู่อันดับ ${perJ.indexOf(me) + 1}) · สัดส่วนผู้เข้าร่วมสูงสุดคือ ${perN[0].name} ${pct((perN[0].joined / perN[0].n) * 100)} (${me.name} อยู่อันดับ ${perN.indexOf(me) + 1})`);
+  // score bars
+  hbar($('cNstda'), T.map((t) => ({ label: `${t.rank}. ${t.name}`, value: t.score, text: t.score.toFixed(2), color: t.color, onClick: () => {},
+    tip: [['แต้ม (วันครบ 7k)', fmt(t.pts)], ['N', fmt(t.n)], ['คะแนน', `${fmt(t.pts)} ÷ √${t.n} = ${t.score.toFixed(2)}`]] })),
+    { aria: 'แผนภูมิแท่งคะแนนของแต่ละสี', max: T[0].score });
+  const row = (cells, sw, t) => {
+    const tr = document.createElement('tr');
+    if (t.mine) tr.style.background = 'color-mix(in srgb, var(--accent) 10%, transparent)';
+    cells.forEach((c, i) => {
+      const td = document.createElement('td');
+      if (i === sw) { const s = document.createElement('i'); s.className = 'sw'; s.style.background = t.color; s.style.marginRight = '6px'; td.append(s, c); if (t.mine) td.style.fontWeight = 600; }
+      else { td.textContent = c; td.className = 'n'; }
+      tr.append(td);
+    });
+    return tr;
+  };
+  $('tNstda').tBodies[0].replaceChildren(...T.map((t) => row([t.rank, t.name, fmt(t.pts), fmt(t.n), Math.sqrt(t.n).toFixed(2), t.score.toFixed(2), t.rank === 1 ? '–' : '−' + t.gap.toFixed(2)], 1, t)));
+  $('tNstda2').tBodies[0].replaceChildren(...T.map((t) => row([t.name, fmt(t.n), fmt(t.joined), pct((t.joined / t.n) * 100), fmt(t.steps), fmt(Math.round(t.steps / t.joined)), (t.pts / t.joined).toFixed(2)], 0, t)));
+  if (!$('nFrame').getAttribute('src')) $('nFrame').src = NSTDA.embed;
+}
+
 function renderTab() {
   if (!S.M) return;
-  if (MISSIONS[S.tab]) renderMission();
+  if (S.tab === 'nstda') renderNstda();
+  else if (MISSIONS[S.tab]) renderMission();
   else if (S.tab === 'diagnostic') renderDiag(S.M);
   else if (S.tab === 'predictive') renderPred(S.M);
   else if (S.tab === 'prescriptive') renderPresc(S.M);
   else renderAll();
 }
 function setTab(t) {
-  S.tab = validTab(t) ? t : 'overview';
+  S.tab = validTab(t) ? t : DEFAULT_TAB;
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
   const isM = !!MISSIONS[S.tab];
-  document.querySelectorAll('.ov-only').forEach((el) => el.classList.toggle('hidden', isM));
-  if (history.replaceState) history.replaceState(null, '', S.tab === 'overview' ? location.pathname + location.search : '#' + S.tab);
+  document.querySelectorAll('.ov-only').forEach((el) => el.classList.toggle('hidden', isM || S.tab === 'nstda'));
+  if (history.replaceState) history.replaceState(null, '', S.tab === DEFAULT_TAB ? location.pathname + location.search : '#' + S.tab);
   if (!S.M) return;
   for (const [k, id] of Object.entries(PANELS)) $(id).classList.toggle('hidden', k !== S.tab);
   $('mission').classList.toggle('hidden', !isM);
