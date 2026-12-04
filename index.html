@@ -1074,7 +1074,8 @@ function renderNstda() {
   T.forEach((t, i) => { t.rank = i + 1; t.gap = i ? T[i - 1].score - t.score : 0; });
   const upTxt = `${thDate(NSTDA.updated.slice(0, 10))} ${NSTDA.updated.slice(11, 16)} น.`;
   const a = document.createElement('a'); a.href = NSTDA.src; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'ดูหน้าต้นฉบับ'; a.style.color = 'var(--accent)';
-  $('nNote').replaceChildren(`ข้อมูลจากรายงานผลการแข่งขันของ ThaiSook อัปเดต ${upTxt} · `, a, ' · เป็นข้อมูลทั้ง สวทช. ไม่ขึ้นกับไฟล์ CSV และตัวกรองด้านบน');
+  const feTxt = ' · ระบบดึงข้อมูลใหม่อัตโนมัติทุกวัน 06:30 และ 12:30 น.';
+  $('nNote').replaceChildren(`ข้อมูลจากรายงานผลการแข่งขันของ ThaiSook อัปเดต ${upTxt}${feTxt} · `, a, ' · เป็นข้อมูลทั้ง สวทช. ไม่ขึ้นกับไฟล์ CSV และตัวกรองด้านบน');
   const me = T.find((t) => t.mine), totalPts = d3.sum(T, (t) => t.pts);
   const lead = me.rank === 1 ? `นำอันดับ 2 อยู่ ${(me.score - T[1].score).toFixed(2)} คะแนน` : `ตามอันดับ 1 อยู่ ${(T[0].score - me.score).toFixed(2)} คะแนน`;
   const tiles = [
@@ -1643,7 +1644,22 @@ loadFile = async (f) => {
   }
   await _loadFile(f);
 };
+// newest NSTDA results, fetched daily from the ThaiSook report by the "Update daily" GitHub Action
+async function loadNstda() {
+  if (location.protocol === 'file:') return;
+  try {
+    const res = await fetch('data/nstda.json', { cache: 'no-store' });
+    if (!res.ok) return;
+    const d = await res.json();
+    if (!d.teams || d.teams.length < 5) return;
+    const base = new Map(NSTDA.teams.map((t) => [t.name, t]));
+    NSTDA.teams = d.teams.map((t) => ({ color: '#94a3b8', ...(base.get(t.name) || {}), ...t }));
+    ['updated', 'totalSteps', 'participants', 'fetched'].forEach((k) => { if (d[k]) NSTDA[k] = d[k]; });
+    if (S.tab === 'nstda' && S.M) renderNstda();
+  } catch (e) { /* keep the built-in numbers */ }
+}
 renderProgram();
+loadNstda();
 autoLoad();
 </script>
 </body>

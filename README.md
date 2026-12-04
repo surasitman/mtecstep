@@ -4,8 +4,11 @@ Dashboard ติดตามจำนวนก้าว เป้าหมาย
 
 - หน้าเว็บ: https://surasitman.github.io/mtecstep/
 - แท็บแรก NSTDA Step Challenge 2026 แสดงผลการแข่งขันระหว่างสีของทั้ง สวทช. คัดลอกจาก
-  https://www.thaisook.org/2026/11/04/nstda-step-challenge/ · อัปเดตตัวเลขได้ที่ `NSTDA` ใน `index.html`
-  (ท้ายแท็บฝังรายงานต้นฉบับแบบสดไว้ด้วย)
+  https://www.thaisook.org/2026/11/04/nstda-step-challenge/ (ท้ายแท็บฝังรายงานต้นฉบับแบบสดไว้ด้วย)
+  GitHub Action `Update daily` ดึงตัวเลขใหม่ลง `data/nstda.json` ทุกวันเวลา 06:30 และ 12:30 น.
+  ด้วย `tools/fetch_nstda.py` (เปิดรายงาน Looker Studio ด้วย Playwright แล้วอ่านตัวเลข)
+  ถ้าดึงไม่ได้ หน้าเว็บจะใช้ตัวเลขสำรองใน `NSTDA` ของ `index.html`
+  สั่งรันทันทีได้ที่แท็บ Actions → Update daily → Run workflow
 - เปิดหน้าแล้วจะโหลดไฟล์ CSV ล่าสุดใน `data/` ให้อัตโนมัติ โดยอ่านรายชื่อไฟล์จาก `data/manifest.json`
 - แท็บ Mission#1 (21–22 พ.ย.) และ Mission#2 (23–29 พ.ย.) แสดงรายชื่อคนที่เดิน ≥7,000 ก้าวทุกวันในช่วงนั้น
 - แท็บ Mission#3 (30 พ.ย. 2569 – 8 ม.ค. 2570) ใช้เกณฑ์เดียวกัน

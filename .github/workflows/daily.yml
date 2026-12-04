@@ -1,0 +1,46 @@
+name: Update daily
+
+# Every morning: fetch the newest NSTDA Step Challenge results from the ThaiSook
+# Looker Studio report into data/nstda.json, and re-check the CSV files and
+# manifest. Commits only when something changed; GitHub Pages then redeploys.
+on:
+  schedule:
+    - cron: "30 23 * * *"   # 06:30 Thailand time
+    - cron: "30 5 * * *"    # 12:30 Thailand time
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Playwright
+        run: |
+          pip install playwright==1.49.1
+          python -m playwright install --with-deps chromium
+      - name: Fetch NSTDA results
+        run: python tools/fetch_nstda.py
+      - name: Re-check CSV files and manifest
+        run: python tools/prepare_csv.py
+      - name: Commit changes
+        run: |
+          if [ -n "$(git status --porcelain data)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data
+            git commit -m "Daily data update"
+            git push
+          fi
