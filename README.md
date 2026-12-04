@@ -16,6 +16,16 @@ Dashboard ติดตามจำนวนก้าว เป้าหมาย
   ลิงก์ตรง: `#mission1`–`#mission4` · แก้ช่วงวันได้ที่ `MISSIONS` ใน `index.html`
 - `summary.html` คือรายงานสรุปและระบบรางวัลจากข้อมูล 1–18 พ.ย.
 
+## อัปเดต CSV อัตโนมัติทุกวัน 06:00 น.
+
+งาน `mtecstep daily export` ใน Windows Task Scheduler ของเครื่องผู้ดูแลรัน `tools/thaisook_export.py`
+เปิดหน้า ThaiSook Web Admin กด Export บันทึกไฟล์ลง Downloads ตัดคอลัมน์ด้วย `prepare_csv.py` แล้ว push ทับไฟล์เดิมใน `data/`
+
+- ไม่มีการเก็บรหัสผ่านไว้ในสคริปต์ ต้องเข้าสู่ระบบด้วย LINE เองครั้งแรก และทุกครั้งที่ session หมดอายุ:
+  `python tools/thaisook_export.py --login`
+- บันทึกการทำงานอยู่ที่ `%LOCALAPPDATA%\mtecstep\export.log` ถ้ารันไม่สำเร็จจะมีข้อความเด้งขึ้นบนหน้าจอ
+- เครื่องต้องเปิดอยู่และ login Windows อยู่ ถ้าเวลา 06:00 เครื่องปิดอยู่ งานจะรันเมื่อเปิดเครื่องครั้งถัดไป
+
 ## เพิ่มข้อมูลชุดใหม่
 
 repo นี้เป็น public ทุกไฟล์ที่ push ขึ้นมาจะเปิดดูได้ทั่วไป และยังอยู่ในประวัติ git แม้จะลบไฟล์ภายหลัง
