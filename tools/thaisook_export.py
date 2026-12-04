@@ -11,8 +11,8 @@ What the daily run does
   4. commits data/ and pushes to GitHub
 
 No password is stored anywhere. The login session lives in the browser profile folder
-%LOCALAPPDATA%\\mtecstep\\browser-profile. When the session expires the daily run stops,
-writes the reason to %LOCALAPPDATA%\\mtecstep\\export.log, shows a Windows message,
+%USERPROFILE%\\.mtecstep\\browser-profile. When the session expires the daily run stops,
+writes the reason to %USERPROFILE%\\.mtecstep\\export.log, shows a Windows message,
 and you run --login again.
 """
 import datetime as dt
@@ -25,7 +25,8 @@ URL = f"https://thaisook-admin.web.app/challengesummary/{CHALLENGE}"
 FILE_NAME = f"challenge-{CHALLENGE}-000000000000.csv"
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HOME = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "mtecstep")
+# not under AppData: the Microsoft Store Python redirects AppData writes into its own package folder
+HOME = os.path.join(os.path.expanduser("~"), ".mtecstep")
 PROFILE = os.path.join(HOME, "browser-profile")
 LOG = os.path.join(HOME, "export.log")
 DOWNLOADS = os.path.join(os.path.expanduser("~"), "Downloads")
@@ -45,12 +46,65 @@ def alert(msg):
         subprocess.Popen(["msg", "*", "/TIME:36000", f"mtecstep: {msg}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+EXPORT_RE = r"export|ส่งออก|download|ดาวน์โหลด|csv"
+
+
 def export_button(page):
-    return page.get_by_role("button", name="export", exact=False).or_(page.get_by_text("export", exact=False)).first
+    import re
+    rx = re.compile(EXPORT_RE, re.I)
+    return page.get_by_role("button", name=rx).or_(page.get_by_role("link", name=rx)).first
 
 
 def on_login_page(page):
-    return "challengesummary" not in page.url or page.get_by_text("login", exact=False).first.is_visible()
+    return page.get_by_role("button", name="Log in with LINE").count() > 0
+
+
+def record_buttons(page):
+    """Save the button labels of the summary page, to help fix the Export locator if the site changes."""
+    try:
+        labels = [(e.inner_text() or e.get_attribute("aria-label") or "").strip()[:60] for e in page.query_selector_all("button, a, [role=button]")]
+        with open(os.path.join(HOME, "buttons.txt"), "w", encoding="utf-8") as f:
+            f.write(page.url + "\n" + "\n".join(l for l in labels if l))
+    except Exception:
+        pass
+
+
+def open_summary(page, interactive=False):
+    """Open the challenge summary; if the site shows its login page, sign in with LINE.
+    LINE remembers the account in the browser profile, so this needs no password after the first time."""
+    page.goto(URL, wait_until="load", timeout=120_000)
+    page.wait_for_timeout(3000)
+    if not on_login_page(page):
+        return
+    log("site asks for login, using LINE")
+    page.get_by_role("button", name="Log in with LINE").click()
+    try:
+        page.wait_for_url("**line.me/**", timeout=30_000)
+    except Exception:
+        pass
+    # LINE either shows the remembered account (one "Log in" button, no password) or its full login form
+    limit = 15 * 60 if interactive else 120
+    clicked = False
+    for _ in range(limit // 2):
+        page.wait_for_timeout(2000)
+        url = page.url
+        if "thaisook-admin" in url:
+            page.wait_for_timeout(3000)
+            if not on_login_page(page) and page.get_by_text("Logout").count():
+                break
+        elif "line.me" in url and not interactive and not clicked:
+            if page.locator("input[type=password]").filter(visible=True).count():
+                raise RuntimeError("LINE ต้องการรหัสผ่าน ให้เข้าสู่ระบบใหม่: python tools/thaisook_export.py --login")
+            btn = page.get_by_role("button", name="Log in", exact=True)
+            if btn.count() and btn.first.is_visible():
+                btn.first.click()
+                clicked = True
+    else:
+        raise RuntimeError("เข้าสู่ระบบผ่าน LINE ไม่สำเร็จ ให้เข้าสู่ระบบใหม่: python tools/thaisook_export.py --login")
+    log("logged in via LINE")
+    if "challengesummary" not in page.url:
+        page.goto(URL, wait_until="load", timeout=120_000)
+        page.wait_for_timeout(3000)
 
 
 def login():
@@ -60,26 +114,20 @@ def login():
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(PROFILE, headless=False, accept_downloads=True, viewport=None)
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        page.goto(URL)
-        print("เข้าสู่ระบบด้วย LINE ในหน้าต่างที่เปิดขึ้น แล้วเปิดหน้า challenge summary ให้เห็นปุ่ม Export")
-        print("รอได้สูงสุด 10 นาที ...")
-        deadline = dt.datetime.now() + dt.timedelta(minutes=10)
-        while dt.datetime.now() < deadline:
-            try:
-                if "challengesummary" not in page.url and "thaisook-admin" in page.url and "login" not in page.url.lower():
-                    page.goto(URL)
-                if "challengesummary" in page.url and export_button(page).is_visible():
-                    break
-            except Exception:
-                pass
-            page.wait_for_timeout(2000)
-        else:
+        print("กด Log in with LINE แล้วเข้าสู่ระบบในหน้าต่างที่เปิดขึ้น (ติ๊ก 'จำการเข้าสู่ระบบ' ถ้ามี)")
+        print("เมื่อเห็นหน้า challenge summary แล้ว ปิดหน้าต่างได้เลย")
+        try:
+            open_summary(page, interactive=True)
+            record_buttons(page)
+            log("login ok: " + page.url)
+            page.wait_for_event("close", timeout=15 * 60 * 1000)
+        except Exception as e:
+            log(f"login window: {e}")
+        try:
             ctx.close()
-            raise SystemExit("ยังไม่ได้เข้าสู่ระบบภายใน 10 นาที ลองใหม่อีกครั้ง")
-        page.wait_for_timeout(3000)
-        ctx.close()
-    log("login saved")
-    print("บันทึกการเข้าสู่ระบบแล้ว งาน 06:00 น. จะใช้ session นี้")
+        except Exception:
+            pass
+    print("เสร็จแล้ว")
 
 
 def export():
@@ -92,14 +140,13 @@ def export():
         ctx = p.chromium.launch_persistent_context(PROFILE, headless=True, accept_downloads=True, viewport={"width": 1400, "height": 900})
         try:
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
-            page.goto(URL, wait_until="networkidle", timeout=120_000)
+            open_summary(page)
+            record_buttons(page)
             btn = export_button(page)
             try:
                 btn.wait_for(state="visible", timeout=120_000)
             except Exception:
-                if on_login_page(page):
-                    raise RuntimeError("session หมดอายุ ต้องเข้าสู่ระบบใหม่: python tools/thaisook_export.py --login")
-                raise RuntimeError(f"ไม่พบปุ่ม Export ที่ {page.url}")
+                raise RuntimeError(f"ไม่พบปุ่ม Export ที่ {page.url} (ดูรายชื่อปุ่มใน {os.path.join(HOME, 'buttons.txt')})")
             page.wait_for_timeout(3000)  # let the table finish loading
             with page.expect_download(timeout=300_000) as dl:
                 btn.click()
