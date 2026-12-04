@@ -42,8 +42,9 @@ git push
 
 - เก็บเฉพาะแถวที่ `activityType = steps`
 - ตัดบัญชีแอดมินออก
-- เก็บเฉพาะคอลัมน์ date, time, firstname, lastname, groupId, groupName, activityType, source, steps
-  (ตัดเพศ น้ำหนัก BMI รหัสพนักงาน และคอลัมน์อื่นทิ้ง)
+- ตัดแถวที่ลงวันที่ก่อน 1 พ.ย. 2569 ออก
+- เก็บเฉพาะคอลัมน์ date, time, firstname, lastname, groupName, activityType, source, steps
+  (ตัดเพศ วันเกิด ส่วนสูง น้ำหนัก BMI uid groupId รหัสพนักงาน และคอลัมน์อื่นทิ้ง)
 - เขียนไฟล์ผลลัพธ์ลง `data/` แล้วสร้าง `data/manifest.json` ใหม่
 
 หลัง push แล้ว GitHub Action `Prepare data` จะรันสคริปต์ซ้ำอีกรอบ เพื่ออัปเดตเวลาใน manifest

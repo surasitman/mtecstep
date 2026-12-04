@@ -7,8 +7,9 @@ Usage
 What it does
   * keeps only rows where activityType is "steps" (or "step")
   * drops admin accounts (groupName containing "แอดมิน" or "admin")
-  * keeps only the columns the dashboard needs; gender, weight, BMI,
-    employeeId and every other column are removed
+  * drops rows dated before 1 Nov 2026 (START)
+  * keeps only the columns the dashboard needs; gender, birthdate, height,
+    weight, BMI, uid, groupId, employeeId and every other column are removed
   * writes data/manifest.json, newest file first, which index.html reads on load
 
 The repository is public: run this on a raw export BEFORE committing it,
@@ -23,7 +24,9 @@ import re
 import subprocess
 import sys
 
-KEEP = ["date", "time", "firstname", "lastname", "groupId", "groupName", "activityType", "source", "steps"]
+KEEP = ["date", "time", "firstname", "lastname", "groupName", "activityType", "source", "steps"]
+# rows before the program starts are dropped
+START = dt.date(2026, 11, 1)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data")
 
@@ -65,6 +68,9 @@ def trim(src, dst):
         if not re.fullmatch(r"steps?", (r.get("activityType") or "").strip(), re.I):
             continue
         if re.search(r"แอดมิน|admin", r.get("groupName") or "", re.I):
+            continue
+        d = parse_date(r.get("date"))
+        if d is None or d < START:
             continue
         out.append({k: (r.get(k) or "").strip() for k in KEEP})
     buf = io.StringIO()
