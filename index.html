@@ -1074,7 +1074,7 @@ function renderNstda() {
   T.forEach((t, i) => { t.rank = i + 1; t.gap = i ? T[i - 1].score - t.score : 0; });
   const upTxt = `${thDate(NSTDA.updated.slice(0, 10))} ${NSTDA.updated.slice(11, 16)} น.`;
   const a = document.createElement('a'); a.href = NSTDA.src; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'ดูหน้าต้นฉบับ'; a.style.color = 'var(--accent)';
-  const feTxt = ' · ระบบดึงข้อมูลใหม่อัตโนมัติทุกวัน 06:30 และ 12:30 น.';
+  const feTxt = ' · ระบบดึงข้อมูลใหม่อัตโนมัติทุกวัน 02:00 น.';
   $('nNote').replaceChildren(`ข้อมูลจากรายงานผลการแข่งขันของ ThaiSook อัปเดต ${upTxt}${feTxt} · `, a, ' · เป็นข้อมูลทั้ง สวทช. ไม่ขึ้นกับไฟล์ CSV และตัวกรองด้านบน');
   const me = T.find((t) => t.mine), totalPts = d3.sum(T, (t) => t.pts);
   const lead = me.rank === 1 ? `นำอันดับ 2 อยู่ ${(me.score - T[1].score).toFixed(2)} คะแนน` : `ตามอันดับ 1 อยู่ ${(T[0].score - me.score).toFixed(2)} คะแนน`;

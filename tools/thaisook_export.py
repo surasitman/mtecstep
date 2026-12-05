@@ -3,6 +3,7 @@
 Usage
   python tools/thaisook_export.py --login   # once: opens a browser window, you log in with LINE yourself
   python tools/thaisook_export.py           # daily (Task Scheduler 06:00): export, trim, commit, push
+  python tools/thaisook_export.py --nstda   # daily (Task Scheduler 02:00): colour-team results -> data/nstda.json
 
 What the daily run does
   1. opens https://thaisook-admin.web.app/challengesummary/<id> with the saved browser session
@@ -192,9 +193,32 @@ def publish(raw):
     log("pushed to GitHub")
 
 
+def sync_nstda():
+    """Fetch the colour-team results (tools/fetch_nstda.py) and push data/nstda.json if it changed."""
+    git("pull", "--ff-only", "-q")
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fetch_nstda.py")], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    if r.returncode:
+        raise RuntimeError(f"fetch_nstda.py failed: {(r.stderr or r.stdout).strip()[-300:]}")
+    log("nstda: " + (r.stdout.strip().splitlines() or ["no output"])[-1])
+    if not git("status", "--porcelain", "data/nstda.json").strip():
+        return
+    git("add", "data/nstda.json")
+    git("commit", "-q", "-m", f"NSTDA results {dt.date.today():%Y-%m-%d}")
+    git("push", "-q", "origin", "HEAD")
+    log("nstda: pushed to GitHub")
+
+
 def main(args):
     if "--login" in args:
         login()
+        return
+    if "--nstda" in args:
+        try:
+            sync_nstda()
+        except Exception as e:
+            log(f"nstda FAILED: {e}")
+            alert(f"ดึงผลการแข่งขัน ThaiSook ไม่สำเร็จ: {e}")
+            sys.exit(1)
         return
     try:
         publish(export())

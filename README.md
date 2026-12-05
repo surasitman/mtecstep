@@ -5,7 +5,8 @@ Dashboard ติดตามจำนวนก้าว เป้าหมาย
 - หน้าเว็บ: https://surasitman.github.io/mtecstep/
 - แท็บแรก NSTDA Step Challenge 2026 แสดงผลการแข่งขันระหว่างสีของทั้ง สวทช. คัดลอกจาก
   https://www.thaisook.org/2026/11/04/nstda-step-challenge/ (ท้ายแท็บฝังรายงานต้นฉบับแบบสดไว้ด้วย)
-  GitHub Action `Update daily` ดึงตัวเลขใหม่ลง `data/nstda.json` ทุกวันเวลา 06:30 และ 12:30 น.
+  ดึงตัวเลขใหม่ลง `data/nstda.json` ทุกวันเวลา 02:00 น. 2 ทาง: งาน `mtecstep nstda sync` ในเครื่องผู้ดูแล
+  และ GitHub Action `Update daily` (02:00 และ 12:30 น. แต่ GitHub อาจเลื่อนหรือข้ามรอบได้)
   ด้วย `tools/fetch_nstda.py` (เปิดรายงาน Looker Studio ด้วย Playwright แล้วอ่านตัวเลข)
   ถ้าดึงไม่ได้ หน้าเว็บจะใช้ตัวเลขสำรองใน `NSTDA` ของ `index.html`
   สั่งรันทันทีได้ที่แท็บ Actions → Update daily → Run workflow
