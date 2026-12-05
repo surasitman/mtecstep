@@ -31,6 +31,8 @@ HOME = os.path.join(os.path.expanduser("~"), ".mtecstep")
 PROFILE = os.path.join(HOME, "browser-profile")
 LOG = os.path.join(HOME, "export.log")
 DOWNLOADS = os.path.join(os.path.expanduser("~"), "Downloads")
+# child scripts print Thai text; force UTF-8 so their output can be read when run from Task Scheduler
+CHILD_ENV = {**os.environ, "PYTHONIOENCODING": "utf-8"}
 
 
 def log(msg):
@@ -165,7 +167,7 @@ def export():
 
 
 def git(*args):
-    r = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    r = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", env=CHILD_ENV)
     if r.returncode:
         raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip() or r.stdout.strip()}")
     return r.stdout
@@ -180,7 +182,7 @@ def publish(raw):
             os.remove(os.path.join(data, name))
             log(f"removed data/{name}")
     # trim to the public columns; writes data/<file name> and rebuilds the manifest
-    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "prepare_csv.py"), raw], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "prepare_csv.py"), raw], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", env=CHILD_ENV)
     log(r.stdout.strip() or "prepare_csv: no output")
     if r.returncode:
         raise RuntimeError(f"prepare_csv.py failed: {r.stderr.strip()}")
@@ -196,7 +198,7 @@ def publish(raw):
 def sync_nstda():
     """Fetch the colour-team results (tools/fetch_nstda.py) and push data/nstda.json if it changed."""
     git("pull", "--ff-only", "-q")
-    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fetch_nstda.py")], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fetch_nstda.py")], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", env=CHILD_ENV)
     if r.returncode:
         raise RuntimeError(f"fetch_nstda.py failed: {(r.stderr or r.stdout).strip()[-300:]}")
     log("nstda: " + (r.stdout.strip().splitlines() or ["no output"])[-1])
@@ -216,7 +218,8 @@ def main(args):
         try:
             sync_nstda()
         except Exception as e:
-            log(f"nstda FAILED: {e}")
+            import traceback
+            log(f"nstda FAILED: {e}" + chr(10) + traceback.format_exc())
             alert(f"ดึงผลการแข่งขัน ThaiSook ไม่สำเร็จ: {e}")
             sys.exit(1)
         return
