@@ -1,59 +1,59 @@
 {
   "source": "https://www.thaisook.org/2026/11/04/nstda-step-challenge/",
   "embed": "https://lookerstudio.google.com/embed/reporting/d58af2b6-514c-478c-8f9a-dce584e4e635/page/rMnUE",
-  "updated": "2026-12-09T01:05",
-  "fetched": "2026-12-08T22:52:14+00:00",
-  "totalSteps": 255357717,
-  "participants": 1706,
+  "updated": "2026-12-10T01:05",
+  "fetched": "2026-12-09T19:13:55+00:00",
+  "totalSteps": 262851558,
+  "participants": 1707,
   "teams": [
     {
       "name": "สีเหลือง (ศว.)",
-      "pts": 4062,
+      "pts": 4176,
       "n": 491,
       "joined": 341,
-      "steps": 58129493
+      "steps": 59735212
     },
     {
       "name": "สีส้ม (ศน.)",
-      "pts": 2800,
+      "pts": 2875,
       "n": 358,
       "joined": 309,
-      "steps": 42070562
+      "steps": 43233439
     },
     {
       "name": "สีเขียว (ศช.)",
-      "pts": 2931,
+      "pts": 3016,
       "n": 660,
       "joined": 228,
-      "steps": 43330142
+      "steps": 44656759
     },
     {
       "name": "สีฟ้า (ศล.)",
-      "pts": 914,
+      "pts": 942,
       "n": 118,
       "joined": 99,
-      "steps": 14044557
+      "steps": 14474676
     },
     {
       "name": "สีน้ำเงิน (สก.)",
-      "pts": 2231,
+      "pts": 2289,
       "n": 716,
       "joined": 224,
-      "steps": 35609036
+      "steps": 36613977
     },
     {
       "name": "สีแดง (ศอ.)",
-      "pts": 1994,
+      "pts": 2051,
       "n": 601,
       "joined": 232,
-      "steps": 29322696
+      "steps": 30188654
     },
     {
       "name": "สีม่วง (STIS & บริษัทผู้เช่า)",
-      "pts": 2081,
+      "pts": 2153,
       "n": 715,
-      "joined": 273,
-      "steps": 32851231
+      "joined": 274,
+      "steps": 33948841
     }
   ]
 }
