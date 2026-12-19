@@ -150,7 +150,7 @@ button.link{border:0;background:none;color:var(--accent);padding:0;text-decorati
     <button role="tab" data-tab="prescriptive">แนะนำ · Prescriptive</button>
     <button role="tab" data-tab="mission1">Mission#1 · 21–22 พ.ย.</button>
     <button role="tab" data-tab="mission2">Mission#2 · 23–29 พ.ย.</button>
-    <button role="tab" data-tab="mission3">Mission#3 · 30 พ.ย.–8 ม.ค.</button>
+    <button role="tab" data-tab="mission3">Mission#3 · 36/40 วัน · 30 พ.ย.–8 ม.ค.</button>
     <button role="tab" data-tab="mission4">Mission#4 · 5–7 ธ.ค.</button>
   </nav>
 
@@ -926,11 +926,11 @@ document.querySelectorAll('.dbody th').forEach((th) => th.addEventListener('clic
 let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (S.M) renderTab(); }, 150); });
 window.SX_loadText = loadText; // for testing
 
-// ---------- missions: fixed date ranges, everyone who walked >= 7,000 on every day ----------
+// ---------- missions: fixed date ranges, everyone who walked >= 7,000 on every day (or on at least `need` days) ----------
 const MISSIONS = {
   mission1: { name: 'Mission#1', from: '2026-11-21', to: '2026-11-22' },
   mission2: { name: 'Mission#2', from: '2026-11-23', to: '2026-11-29' },
-  mission3: { name: 'Mission#3', from: '2026-11-30', to: '2027-01-08' },
+  mission3: { name: 'Mission#3', from: '2026-11-30', to: '2027-01-08', need: 36 }, // pass on at least 36 of the 40 days
   mission4: { name: 'Mission#4', from: '2026-12-05', to: '2026-12-07' },
 };
 const MISSION_T = 7000;
@@ -959,18 +959,22 @@ function computeMission(ms) {
     if (r.steps > p.row.steps || (r.steps === p.row.steps && p.row.source === 'ไม่ระบุ' && r.source !== 'ไม่ระบุ')) p.row = r;
   }
   const complete = days.every((k) => avail.has(k));
+  const need = Math.min(ms.need || days.length, days.length), allowed = days.length - need;
   const P = [...people.values()].map((q) => {
-    const passDays = days.filter((k) => q.byDay.get(k) && q.byDay.get(k).row.steps >= MISSION_T).length;
-    const okSoFar = days.filter((k) => avail.has(k)).every((k) => q.byDay.get(k) && q.byDay.get(k).row.steps >= MISSION_T);
-    q.status = !okSoFar ? 'fail' : complete ? 'done' : 'live';
+    const hit = (k) => q.byDay.get(k) && q.byDay.get(k).row.steps >= MISSION_T;
+    const passDays = days.filter(hit).length;
+    const missDays = days.filter((k) => avail.has(k) && !hit(k)).length; // days with data that did not reach the target
+    q.status = missDays > allowed ? 'fail' : passDays >= need ? 'done' : 'live';
     q.passDays = passDays;
+    q.missDays = missDays;
+    q.left = allowed - missDays; // misses still allowed
     q.total = d3.sum([...q.byDay.values()], (p) => p.row.steps);
     q.pds = [...q.byDay.values()].sort((a, b) => a.key.localeCompare(b.key));
     return q;
   });
   const rank = { done: 0, live: 1, fail: 2 };
   P.sort((a, b) => rank[a.status] - rank[b.status] || b.passDays - a.passDays || b.total - a.total || a.name.localeCompare(b.name, 'th'));
-  return { ms, days, avail, complete, P };
+  return { ms, days, avail, complete, P, need, allowed };
 }
 
 function missionRows() {
@@ -982,18 +986,20 @@ function missionRows() {
 function renderMission() {
   const ms = MISSIONS[S.tab];
   S.MS = computeMission(ms);
-  const { days, avail, complete, P } = S.MS;
+  const { days, avail, complete, P, need, allowed } = S.MS;
+  const all = need === days.length;
   const cnt = (s) => P.filter((p) => p.status === s).length;
   const missing = days.filter((k) => !avail.has(k));
-  $('mTitle').textContent = `${ms.name}: เดิน ≥${fmt(MISSION_T)} ก้าว ทุกวัน ${thDate(ms.from)} – ${thDate(ms.to)}`;
+  $('mTitle').textContent = `${ms.name}: เดิน ≥${fmt(MISSION_T)} ก้าว ${all ? 'ทุกวัน' : `อย่างน้อย ${need} จาก ${days.length} วัน`} ${thDate(ms.from)} – ${thDate(ms.to)}`;
   $('mNote').textContent = (S.group === 'all' ? 'ทุกฝ่าย' : S.group) + ' · ' + (complete
-    ? 'ข้อมูลครบทุกวันของ Mission แล้ว รายชื่อ "สำเร็จ" คือผู้ผ่านเป้าทุกวัน'
-    : `ยังไม่มีข้อมูลของ ${missing.length > 5 ? `${missing.length} วัน (${shortD(missing[0])} – ${shortD(missing[missing.length - 1])})` : missing.map((k) => shortD(k)).join(', ')} ในไฟล์ · "ยังลุ้นอยู่" คือคนที่ผ่านเป้าทุกวันที่มีข้อมูลแล้ว`) +
+    ? `ข้อมูลครบทุกวันของ Mission แล้ว รายชื่อ "สำเร็จ" คือผู้ผ่านเป้า${all ? 'ทุกวัน' : ` อย่างน้อย ${need} วัน`}`
+    : `ยังไม่มีข้อมูลของ ${missing.length > 5 ? `${missing.length} วัน (${shortD(missing[0])} – ${shortD(missing[missing.length - 1])})` : missing.map((k) => shortD(k)).join(', ')} ในไฟล์ · ` +
+      (all ? '"ยังลุ้นอยู่" คือคนที่ผ่านเป้าทุกวันที่มีข้อมูลแล้ว' : `พลาดได้ไม่เกิน ${allowed} วัน · "สำเร็จ" คือผ่านครบ ${need} วันแล้ว · "ยังลุ้นอยู่" คือพลาดยังไม่เกิน ${allowed} วัน`)) +
     ' · วันที่ไม่มีบันทึกของคนนั้นนับเป็นไม่ผ่าน';
   const tiles = [
-    ['สำเร็จ (ผ่านครบทุกวัน)', fmt(cnt('done')), complete ? 'Mission ครบแล้ว' : 'รอข้อมูลให้ครบก่อน'],
-    ['ยังลุ้นอยู่', fmt(cnt('live')), 'ผ่านทุกวันที่มีข้อมูลแล้ว'],
-    ['ไม่ผ่าน', fmt(cnt('fail')), 'มีวันที่ต่ำกว่าเป้าหรือไม่ได้บันทึก'],
+    [all ? 'สำเร็จ (ผ่านครบทุกวัน)' : `สำเร็จ (ผ่าน ≥${need} วัน)`, fmt(cnt('done')), all ? (complete ? 'Mission ครบแล้ว' : 'รอข้อมูลให้ครบก่อน') : `ผ่านครบ ${need} วันแล้ว`],
+    ['ยังลุ้นอยู่', fmt(cnt('live')), all ? 'ผ่านทุกวันที่มีข้อมูลแล้ว' : `พลาดยังไม่เกิน ${allowed} วัน`],
+    ['ไม่ผ่าน', fmt(cnt('fail')), all ? 'มีวันที่ต่ำกว่าเป้าหรือไม่ได้บันทึก' : `พลาดเกิน ${allowed} วันแล้ว (ต่ำกว่าเป้าหรือไม่ได้บันทึก)`],
     ['วันที่มีข้อมูลแล้ว', `${days.length - missing.length}/${days.length}`, `${fmt(P.length)} คนบันทึกในช่วงนี้`],
   ];
   $('mTiles').replaceChildren(...tiles.map(([l, v, c]) => {
@@ -1015,6 +1021,10 @@ function renderMission() {
   renderMissionRows();
 }
 
+// for "at least N days" missions, live rows also show how many more misses are allowed
+function statusText(p) {
+  return p.status === 'live' && S.MS.allowed > 0 ? `${STATUS.live} · พลาดได้อีก ${p.left} วัน` : STATUS[p.status];
+}
 function renderMissionRows() {
   const { days, avail } = S.MS;
   const rows = missionRows();
@@ -1025,7 +1035,7 @@ function renderMissionRows() {
     const td = (t, cls) => { const c = document.createElement('td'); c.textContent = t; if (cls) c.className = cls; tr.append(c); return c; };
     td(i + 1, 'n');
     const nm = td(p.name, 'name stick'); nm.title = 'ดูแถวข้อมูลของคนนี้';
-    nm.onclick = () => select(p.name, `${p.short} · ${S.MS.ms.name} · ผ่าน ${p.passDays}/${days.length} วัน · ${STATUS[p.status]}`, p.pds);
+    nm.onclick = () => select(p.name, `${p.short} · ${S.MS.ms.name} · ผ่าน ${p.passDays}/${days.length} วัน · ${statusText(p)}`, p.pds);
     td(p.group);
     for (const k of S.MS.shown) {
       const d = p.byDay.get(k);
@@ -1035,7 +1045,7 @@ function renderMissionRows() {
     }
     if (S.MS.long) td(`${days.length - avail.size} วัน`, 'n wait');
     td(`${p.passDays}/${days.length}`, 'n');
-    const st = td(''); const b = document.createElement('span'); b.className = 'badge ' + p.status; b.textContent = STATUS[p.status]; st.append(b);
+    const st = td(''); const b = document.createElement('span'); b.className = 'badge ' + p.status; b.textContent = statusText(p); st.append(b);
     frag.append(tr);
   });
   if (!rows.length) { const tr = document.createElement('tr'); const c = document.createElement('td'); c.colSpan = S.MS.shown.length + (S.MS.long ? 6 : 5); c.className = 'note'; c.textContent = S.MS.P.length ? 'ไม่มีรายชื่อตามตัวกรองที่เลือก' : 'ยังไม่มีข้อมูลของช่วง Mission นี้ในไฟล์'; tr.append(c); frag.append(tr); }
@@ -1046,7 +1056,7 @@ function missionCsv() {
   const { ms, days } = S.MS;
   const esc = (v) => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   const lines = [['ชื่อ-นามสกุล', 'groupName', ...days, 'วันที่ผ่าน', 'สถานะ'].join(',')]
-    .concat(missionRows().map((p) => [p.name, p.group, ...days.map((k) => (p.byDay.get(k) ? p.byDay.get(k).row.steps : '')), `${p.passDays}/${days.length}`, STATUS[p.status]].map(esc).join(',')));
+    .concat(missionRows().map((p) => [p.name, p.group, ...days.map((k) => (p.byDay.get(k) ? p.byDay.get(k).row.steps : '')), `${p.passDays}/${days.length}`, statusText(p)].map(esc).join(',')));
   const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${ms.name.replace('#', '')}_${ms.from}_${ms.to}.csv`;
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
