@@ -384,6 +384,15 @@ button.link{border:0;background:none;color:var(--accent);padding:0;text-decorati
       <p class="note" id="mNote"></p>
       <div class="tiles" id="mTiles" style="margin-top:12px"></div>
     </section>
+    <section class="card hidden" id="mChance">
+      <h2>สรุปจำนวนคนตามโอกาสลุ้น</h2>
+      <p class="note" id="mChNote"></p>
+      <ul class="ins" id="mChIns"></ul>
+      <p class="hint">คลิกแถวเพื่อแสดงเฉพาะกลุ่มนั้นในรายชื่อด้านล่าง</p>
+      <div class="chart" id="cChance"></div>
+      <h3 style="margin:14px 0 6px;font-size:14px">แยกตามฝ่าย</h3>
+      <div class="tw"><table id="tChance"><thead></thead><tbody></tbody></table></div>
+    </section>
     <section class="card">
       <div class="bar" style="align-items:center;margin-bottom:8px">
         <label class="chk"><input type="checkbox" id="mShowDone" checked>สำเร็จ</label>
@@ -980,7 +989,57 @@ function computeMission(ms) {
 function missionRows() {
   const show = { done: $('mShowDone').checked, live: $('mShowLive').checked, fail: $('mShowFail').checked };
   const q = $('mSearch').value.trim().toLowerCase();
+  const b = S.MS.band;
+  if (b) return S.MS.P.filter((p) => chanceKey(p) === b.key && (!q || (p.name + ' ' + p.group).toLowerCase().includes(q)));
   return S.MS.P.filter((p) => show[p.status] && (!q || (p.name + ' ' + p.group).toLowerCase().includes(q)));
+}
+
+// ---- "at least N of M days" missions: group people by how many more misses they can afford ----
+const chanceKey = (p) => (p.status === 'live' ? 'L' + p.left : p.status);
+function chanceBands(allowed) {
+  const pal = ['#dc2626', '#ea580c', '#ca8a04', '#65a30d', '#16a34a'];
+  const live = d3.range(allowed, -1, -1).map((n) => ({
+    key: 'L' + n, color: pal[Math.max(0, pal.length - 1 - (allowed - n))] || pal[0],
+    label: n === allowed ? `ยังไม่พลาดเลย (พลาดได้อีก ${n} วัน)` : n === 0 ? 'พลาดไม่ได้อีกแล้ว (ต้องผ่านทุกวันที่เหลือ)' : `พลาดได้อีก ${n} วัน`,
+  }));
+  return [{ key: 'done', label: 'สำเร็จแล้ว', color: 'var(--ok)' }, ...live, { key: 'fail', label: 'ไม่ผ่าน (พลาดเกินแล้ว)', color: 'var(--mute)' }];
+}
+function renderChance() {
+  const { P, allowed, need, days, avail } = S.MS;
+  const sec = $('mChance');
+  sec.classList.toggle('hidden', !(allowed > 0));
+  if (!(allowed > 0)) return;
+  const bands = chanceBands(allowed);
+  const by = d3.rollup(P, (v) => v.length, chanceKey);
+  const left = days.length - avail.size;
+  $('mChNote').textContent = `ผ่านไป ${avail.size} จาก ${days.length} วัน เหลืออีก ${left} วัน · ต้องผ่าน ${need} วัน พลาดได้รวมไม่เกิน ${allowed} วัน · นับจาก ${fmt(P.length)} คนที่บันทึกในช่วงนี้${S.group === 'all' ? '' : ' · ' + S.group}`;
+  const live = P.filter((p) => p.status === 'live');
+  const ins = $('mChIns'); ins.replaceChildren();
+  if (P.length) {
+    li(ins, `<b>ยังมีลุ้น ${fmt(live.length)} คน</b> (${pct((live.length / P.length) * 100)}) · ยังไม่พลาดเลย ${fmt(by.get('L' + allowed) || 0)} คน · พลาดได้อีก 1–${allowed - 1} วัน ${fmt(d3.sum(d3.range(1, allowed), (n) => by.get('L' + n) || 0))} คน · พลาดไม่ได้อีกแล้ว ${fmt(by.get('L0') || 0)} คน`);
+    if (by.get('L0')) li(ins, `กลุ่มพลาดไม่ได้อีกแล้ว ${fmt(by.get('L0'))} คน ต้องเดินครบ 7,000 ก้าวทุกวันที่เหลือ ${left} วัน ถ้าพลาดอีกวันเดียวจะหลุดทันที ควรเตือนกลุ่มนี้ก่อน`);
+    const risk = live.filter((p) => p.left <= 1).length;
+    if (risk) li(ins, `เสี่ยงหลุด (พลาดได้อีก ≤1 วัน) ${fmt(risk)} คน คิดเป็น ${pct((risk / live.length) * 100)} ของคนที่ยังลุ้น`);
+    const fail = by.get('fail') || 0;
+    if (fail) li(ins, `ไม่ผ่านแล้ว ${fmt(fail)} คน แต่ยังนับรวมในคะแนนสีได้ เพราะคะแนนสีนับทุกวันที่เดินครบ 7,000 ก้าว`);
+  }
+  hbar($('cChance'), bands.map((b) => {
+    const n = by.get(b.key) || 0;
+    return { label: b.label, value: n, text: `${fmt(n)} คน`, color: b.color, tip: [['จำนวนคน', fmt(n)], ['สัดส่วน', pct((n / (P.length || 1)) * 100)]],
+      onClick: () => { S.MS.band = S.MS.band && S.MS.band.key === b.key ? null : b; renderMissionRows(); $('mCount').scrollIntoView({ behavior: 'smooth', block: 'start' }); } };
+  }), { aria: 'แผนภูมิแท่งจำนวนคนตามจำนวนวันที่ยังพลาดได้' });
+  // by department
+  const head = document.createElement('tr');
+  ['ฝ่าย', 'คน', ...bands.map((b) => b.key === 'done' ? 'สำเร็จ' : b.key === 'fail' ? 'ไม่ผ่าน' : `พลาดได้อีก ${b.key.slice(1)}`), 'ยังลุ้น %'].forEach((t, i) => { const th = document.createElement('th'); th.textContent = t; if (i) th.className = 'n'; head.append(th); });
+  $('tChance').tHead.replaceChildren(head);
+  const groups = d3.groups(P, (p) => p.short).sort((a, b) => a[0].localeCompare(b[0]));
+  const rows = groups.concat(groups.length > 1 ? [['รวม', P]] : []);
+  $('tChance').tBodies[0].replaceChildren(...rows.map(([g, v]) => {
+    const tr = document.createElement('tr'); if (g === 'รวม') tr.style.fontWeight = 600;
+    const c = d3.rollup(v, (x) => x.length, chanceKey), lv = v.filter((p) => p.status === 'live').length;
+    [g, fmt(v.length), ...bands.map((b) => fmt(c.get(b.key) || 0)), pct((lv / (v.length || 1)) * 100)].forEach((t, i) => { const td = document.createElement('td'); td.textContent = t; if (i) td.className = 'n'; tr.append(td); });
+    return tr;
+  }));
 }
 
 function renderMission() {
@@ -1018,6 +1077,7 @@ function renderMission() {
     const th = document.createElement('th'); th.textContent = t; if (i === 0 || (i >= 3 && i < heads.length - 1)) th.className = 'n'; if (i === 1) th.className = 'stick'; head.append(th);
   });
   $('mTable').tHead.replaceChildren(head);
+  renderChance();
   renderMissionRows();
 }
 
@@ -1028,7 +1088,13 @@ function statusText(p) {
 function renderMissionRows() {
   const { days, avail } = S.MS;
   const rows = missionRows();
+  const band = S.MS.band;
   $('mCount').textContent = `แสดง ${fmt(rows.length)} คน`;
+  if (band) {
+    const x = document.createElement('button'); x.textContent = 'แสดงทั้งหมด'; x.style.marginLeft = '8px';
+    x.onclick = () => { S.MS.band = null; renderMissionRows(); };
+    $('mCount').append(` · เฉพาะกลุ่ม "${band.label}"`, x);
+  }
   const frag = document.createDocumentFragment();
   rows.forEach((p, i) => {
     const tr = document.createElement('tr');
@@ -1150,7 +1216,7 @@ function setTab(t) {
   renderTab();
 }
 document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => { closeDrawer(); setTab(b.dataset.tab); }));
-['mShowDone', 'mShowLive', 'mShowFail'].forEach((id) => ($(id).onchange = renderMissionRows));
+['mShowDone', 'mShowLive', 'mShowFail'].forEach((id) => ($(id).onchange = () => { if (S.MS) S.MS.band = null; renderMissionRows(); }));
 $('mSearch').oninput = renderMissionRows;
 $('mDl').onclick = missionCsv;
 window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (validTab(t) && t !== S.tab) setTab(t); });
