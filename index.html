@@ -104,11 +104,11 @@ button.link{border:0;background:none;color:var(--accent);padding:0;text-decorati
 .badge.done{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
 .badge.live{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
 .badge.fail{background:color-mix(in srgb,var(--mute) 30%,transparent);color:var(--muted)}
-#mTable td.ok{color:var(--ok);font-weight:500}
-#mTable td.no{color:var(--bad)}
-#mTable td.wait{color:var(--muted)}
-#mTable td.name{color:var(--accent);cursor:pointer}
-#mTable .stick{position:sticky;left:0;background:var(--card);z-index:1}
+:is(#mTable,.mt) td.ok{color:var(--ok);font-weight:500}
+:is(#mTable,.mt) td.no{color:var(--bad)}
+:is(#mTable,.mt) td.wait{color:var(--muted)}
+:is(#mTable,.mt) td.name{color:var(--accent);cursor:pointer}
+:is(#mTable,.mt) .stick{position:sticky;left:0;background:var(--card);z-index:1}
 </style>
 </head>
 <body>
@@ -152,6 +152,7 @@ button.link{border:0;background:none;color:var(--accent);padding:0;text-decorati
     <button role="tab" data-tab="mission2">Mission#2 · 23–29 พ.ย.</button>
     <button role="tab" data-tab="mission3">Mission#3 · 36/40 วัน · 30 พ.ย.–8 ม.ค.</button>
     <button role="tab" data-tab="mission4">Mission#4 · 5–7 ธ.ค.</button>
+    <button role="tab" data-tab="mman">ทีม M-MAN · 29 ธ.ค.–4 ม.ค.</button>
   </nav>
 
   <div id="dash" class="hidden" style="display:flex;flex-direction:column;gap:20px">
@@ -375,6 +376,24 @@ button.link{border:0;background:none;color:var(--accent);padding:0;text-decorati
       <h2>แนวทางสำหรับแต่ละกลุ่มผู้เข้าร่วม</h2>
       <p class="hint">คลิกการ์ดเพื่อดูรายชื่อ</p>
       <div class="plays" id="plays"></div>
+    </section>
+  </div>
+
+  <div id="mman" class="hidden panel">
+    <section class="card">
+      <h2 id="mmTitle"></h2>
+      <p class="note" id="mmNote"></p>
+      <div class="tiles" id="mmTiles" style="margin-top:12px"></div>
+    </section>
+    <section class="card">
+      <div class="bar" style="align-items:center;margin-bottom:8px"><h2 style="flex:1;margin:0">1. ก้าวสะสม เรียงจากมากไปน้อย</h2><button id="mmDl">ดาวน์โหลด CSV</button></div>
+      <p class="hint">คลิกชื่อเพื่อดูแถวข้อมูลของคนนั้น · สีเขียวคือวันที่ถึง 7,000 ก้าว</p>
+      <div class="tw"><table class="mt" id="tMm1"><thead></thead><tbody></tbody></table></div>
+    </section>
+    <section class="card">
+      <h2>2. คนที่เดินตั้งแต่ 7,000 ก้าวขึ้นไป ทุกวัน</h2>
+      <p class="note" id="mmNote2"></p>
+      <div class="tw"><table class="mt" id="tMm2"><thead></thead><tbody></tbody></table></div>
     </section>
   </div>
 
@@ -945,7 +964,9 @@ const MISSIONS = {
 const MISSION_T = 7000;
 const STATUS = { done: 'สำเร็จ', live: 'ยังลุ้นอยู่', fail: 'ไม่ผ่าน' };
 const DEFAULT_TAB = 'nstda';
-const PANELS = { nstda: 'nstda', overview: 'dash', diagnostic: 'diag', predictive: 'pred', prescriptive: 'presc' };
+const PANELS = { nstda: 'nstda', overview: 'dash', diagnostic: 'diag', predictive: 'pred', prescriptive: 'presc', mman: 'mman' };
+// team tab: always this team, whatever the department filter says
+const MMAN = { name: 'ทีม M-MAN', group: 'M-MAN', from: '2026-12-29', to: '2027-01-04' };
 const validTab = (t) => !!(MISSIONS[t] || PANELS[t]);
 S.tab = validTab(location.hash.slice(1)) ? location.hash.slice(1) : DEFAULT_TAB;
 S.MS = null;
@@ -958,7 +979,7 @@ function computeMission(ms) {
   const avail = new Set(inRange.map((r) => r.key)); // a day counts as "has data" if anyone logged steps that day
   const people = new Map();
   for (const r of inRange) {
-    if (S.group !== 'all' && r.short !== S.group) continue;
+    if (ms.group ? r.short !== ms.group : S.group !== 'all' && r.short !== S.group) continue;
     const pid = r.first + '|' + r.last + '|' + r.gid;
     let q = people.get(pid);
     if (!q) { q = { pid, name: r.name, group: r.group, short: r.short, byDay: new Map() }; people.set(pid, q); }
@@ -1118,6 +1139,62 @@ function renderMissionRows() {
   $('mTable').tBodies[0].replaceChildren(frag);
 }
 
+// ---------- M-MAN team tab: total steps ranking + people at >= 7,000 on every day ----------
+function mmanData() {
+  const R = computeMission(MMAN);
+  R.rank = R.P.slice().sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'th'));
+  R.every = R.rank.filter((p) => p.status !== 'fail');
+  return R;
+}
+function renderMman() {
+  const { days, avail, complete, rank, every } = mmanData();
+  const n = avail.size, missing = days.filter((k) => !avail.has(k));
+  $('mmTitle').textContent = `${MMAN.name}: ${thDate(MMAN.from)} – ${thDate(MMAN.to)}`;
+  $('mmNote').textContent = 'เฉพาะคนในทีม M-MAN ไม่ขึ้นกับตัวกรองฝ่ายด้านบน · ก้าวสะสมคือผลรวมของทุกวันในช่วงนี้ ถ้าวันเดียวกันมีหลายแถวใช้ค่าสูงสุดของวัน · ' +
+    (complete ? 'ข้อมูลครบทุกวันแล้ว' : n ? `ยังไม่มีข้อมูลของ ${missing.map(shortD).join(', ')}` : 'ยังไม่มีข้อมูลของช่วงนี้ในไฟล์ รายชื่อจะขึ้นเองเมื่อมีข้อมูล');
+  $('mmNote2').textContent = 'วันที่ไม่ได้บันทึกนับเป็นไม่ผ่าน · ' + (complete ? 'รายชื่อนี้ผ่านครบทุกวันแล้ว' : `ยังไม่ครบ ${days.length} วัน รายชื่อนี้คือคนที่ผ่านทุกวันที่มีข้อมูลแล้ว อาจเปลี่ยนได้`);
+  const sum = d3.sum(rank, (p) => p.total);
+  const tiles = [
+    ['ก้าวสะสมรวมทั้งทีม', fmt(sum), `${fmt(rank.length)} คนที่บันทึกในช่วงนี้`],
+    ['ก้าวสะสมเฉลี่ยต่อคน', rank.length ? fmt(Math.round(sum / rank.length)) : '–', 'เฉพาะคนที่บันทึก'],
+    [complete ? 'ผ่าน 7,000 ก้าวทุกวัน' : 'ผ่านทุกวันที่มีข้อมูล', `${fmt(every.length)} คน`, complete ? `ครบ ${days.length} วัน` : 'ยังไม่ใช่ผลสุดท้าย'],
+    ['วันที่มีข้อมูลแล้ว', `${n}/${days.length}`, complete ? 'ครบแล้ว' : 'รอข้อมูล'],
+  ];
+  $('mmTiles').replaceChildren(...tiles.map((t) => { const d = document.createElement('div'); d.className = 'card tile'; t.forEach((x, i) => { const e = document.createElement('span'); e.className = 'lvc'[i]; e.textContent = x; d.append(e); }); return d; }));
+  const table = (id, rows, empty) => {
+    const heads = ['#', 'ชื่อ-นามสกุล', 'ก้าวสะสม', ...days.map((k) => `${TH_DOW[dowOf(k)]} ${+k.slice(8)}/${+k.slice(5, 7)}`), 'วันที่ผ่าน'];
+    const head = document.createElement('tr');
+    heads.forEach((t, i) => { const th = document.createElement('th'); th.textContent = t; th.className = i === 1 ? 'stick' : 'n'; head.append(th); });
+    $(id).tHead.replaceChildren(head);
+    const body = rows.map((p, i) => {
+      const tr = document.createElement('tr');
+      const td = (t, cls) => { const c = document.createElement('td'); c.textContent = t; c.className = cls; tr.append(c); return c; };
+      td(i + 1, 'n');
+      td(p.name, 'name stick').onclick = () => select(p.name, `${p.short} · ${thDate(MMAN.from)} – ${thDate(MMAN.to)} · สะสม ${fmt(p.total)} ก้าว · ผ่าน ${p.passDays}/${days.length} วัน`, p.pds);
+      td(fmt(p.total), 'n').style.fontWeight = 600;
+      for (const k of days) {
+        const d = p.byDay.get(k);
+        if (d) td(fmt(d.row.steps), 'n ' + (d.row.steps >= MISSION_T ? 'ok' : 'no'));
+        else td(avail.has(k) ? 'ไม่บันทึก' : 'รอข้อมูล', 'n ' + (avail.has(k) ? 'no' : 'wait'));
+      }
+      td(`${p.passDays}/${days.length}`, 'n');
+      return tr;
+    });
+    if (!rows.length) { const tr = document.createElement('tr'), c = document.createElement('td'); c.colSpan = heads.length; c.className = 'note'; c.textContent = n ? empty : 'ยังไม่มีข้อมูลของช่วงนี้ในไฟล์'; tr.append(c); body.push(tr); }
+    $(id).tBodies[0].replaceChildren(...body);
+  };
+  table('tMm1', rank, 'ไม่มีคนในทีมบันทึกในช่วงนี้');
+  table('tMm2', every, 'ไม่มีคนที่ผ่านทุกวัน');
+}
+$('mmDl').onclick = () => {
+  const { days, rank } = mmanData();
+  const esc = (v) => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const lines = [['อันดับ', 'ชื่อ-นามสกุล', 'ก้าวสะสม', ...days, 'วันที่ผ่าน', 'ผ่านทุกวัน']]
+    .concat(rank.map((p, i) => [i + 1, p.name, p.total, ...days.map((k) => (p.byDay.get(k) ? p.byDay.get(k).row.steps : '')), p.passDays, { done: 'ใช่', live: 'รอข้อมูลครบ', fail: 'ไม่' }[p.status]]));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map((l) => l.map(esc).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' })); a.download = `M-MAN_${MMAN.from}_${MMAN.to}.csv`;
+  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+};
+
 function missionCsv() {
   const { ms, days } = S.MS;
   const esc = (v) => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
@@ -1198,6 +1275,7 @@ function renderNstda() {
 function renderTab() {
   if (!S.M) return;
   if (S.tab === 'nstda') renderNstda();
+  else if (S.tab === 'mman') renderMman();
   else if (MISSIONS[S.tab]) renderMission();
   else if (S.tab === 'diagnostic') renderDiag(S.M);
   else if (S.tab === 'predictive') renderPred(S.M);
@@ -1208,7 +1286,7 @@ function setTab(t) {
   S.tab = validTab(t) ? t : DEFAULT_TAB;
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
   const isM = !!MISSIONS[S.tab];
-  document.querySelectorAll('.ov-only').forEach((el) => el.classList.toggle('hidden', isM || S.tab === 'nstda'));
+  document.querySelectorAll('.ov-only').forEach((el) => el.classList.toggle('hidden', isM || S.tab === 'nstda' || S.tab === 'mman'));
   if (history.replaceState) history.replaceState(null, '', S.tab === DEFAULT_TAB ? location.pathname + location.search : '#' + S.tab);
   if (!S.M) return;
   for (const [k, id] of Object.entries(PANELS)) $(id).classList.toggle('hidden', k !== S.tab);
