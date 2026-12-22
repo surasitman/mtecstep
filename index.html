@@ -153,6 +153,7 @@ button.link{border:0;background:none;color:var(--accent);padding:0;text-decorati
     <button role="tab" data-tab="mission3">Mission#3 · 36/40 วัน · 30 พ.ย.–8 ม.ค.</button>
     <button role="tab" data-tab="mission4">Mission#4 · 5–7 ธ.ค.</button>
     <button role="tab" data-tab="mman">ทีม M-MAN · 29 ธ.ค.–4 ม.ค.</button>
+    <button role="tab" data-tab="bmi">BMI</button>
   </nav>
 
   <div id="dash" class="hidden" style="display:flex;flex-direction:column;gap:20px">
@@ -397,6 +398,18 @@ button.link{border:0;background:none;color:var(--accent);padding:0;text-decorati
     </section>
   </div>
 
+  <div id="bmi" class="hidden panel">
+    <section class="card">
+      <h2>BMI ล่าสุด</h2>
+      <p class="note" id="bNote"></p>
+      <div class="bar" style="align-items:center;margin:10px 0">
+        <button class="primary" id="bPick">เลือกไฟล์ CSV จาก ThaiSook</button>
+        <button id="bOrder" class="hidden"></button>
+      </div>
+      <div class="tw"><table class="mt" id="tBmi"><thead></thead><tbody></tbody></table></div>
+    </section>
+  </div>
+
   <div id="mission" class="hidden" style="flex-direction:column;gap:20px">
     <section class="card">
       <h2 id="mTitle"></h2>
@@ -520,6 +533,7 @@ function loadText(text, fname) {
   }
   if (!out.length) { setStatus(`ไม่พบแถวที่ activityType = steps ในไฟล์ ${fname} (ทั้งหมด ${fmt(rows.length)} แถว)`, true); return; }
   S.raw = out;
+  S.bmi = readBmi(rows, cols);
   // auto date range: trim edge days with fewer than half the usual number of people
   const cnt = d3.rollup(out, (v) => new Set(v.map((d) => d.first + '|' + d.last + '|' + d.gid)).size, (d) => d.key);
   let keys = [...cnt.keys()].sort();
@@ -964,7 +978,7 @@ const MISSIONS = {
 const MISSION_T = 7000;
 const STATUS = { done: 'สำเร็จ', live: 'ยังลุ้นอยู่', fail: 'ไม่ผ่าน' };
 const DEFAULT_TAB = 'nstda';
-const PANELS = { nstda: 'nstda', overview: 'dash', diagnostic: 'diag', predictive: 'pred', prescriptive: 'presc', mman: 'mman' };
+const PANELS = { nstda: 'nstda', overview: 'dash', diagnostic: 'diag', predictive: 'pred', prescriptive: 'presc', mman: 'mman', bmi: 'bmi' };
 // team tab: always this team, whatever the department filter says
 const MMAN = { name: 'ทีม M-MAN', group: 'M-MAN', from: '2026-12-29', to: '2027-01-04' };
 const validTab = (t) => !!(MISSIONS[t] || PANELS[t]);
@@ -1139,6 +1153,49 @@ function renderMissionRows() {
   $('mTable').tBodies[0].replaceChildren(frag);
 }
 
+// ---------- BMI tab ----------
+// BMI is health data: the published CSV never contains it. It is read only from a raw export the viewer
+// opens from their own computer, stays in this browser, and is never uploaded.
+function readBmi(rows, cols) {
+  if (!cols.includes('startBMI')) return null;
+  const pos = (v) => { const n = +String(v ?? '').replace(/,/g, ''); return n > 0 ? n : null; };
+  const people = new Map();
+  for (const r of rows) {
+    const g = (r.groupName || '').replace(/\s+/g, ' ').trim();
+    if (/แอดมิน|admin/i.test(g)) continue;
+    const first = (r.firstname || '').trim(), last = (r.lastname || '').trim(), id = first + '|' + last + '|' + g;
+    let q = people.get(id);
+    if (!q) { q = { name: (first + ' ' + last).trim(), group: g, short: (g.match(/M-[A-Z]+/) || [g || 'ไม่ระบุ'])[0], start: null, last: null, at: '', day: null }; people.set(id, q); }
+    q.start = q.start || pos(r.startBMI);
+    const w = pos(r.weight), h = pos(r.height), key = parseDate(r.date);
+    if (!w || !h || !key) continue;
+    const at = key + ' ' + (r.time || '').trim().padStart(8, '0');
+    if (at >= q.at) { q.at = at; q.day = key; q.last = w / (h / 100) ** 2; }
+  }
+  return [...people.values()].map((q) => ({ ...q, bmi: q.last || q.start })).filter((q) => q.bmi);
+}
+function renderBmi() {
+  const has = !!S.bmi;
+  $('bOrder').classList.toggle('hidden', !has);
+  $('bOrder').textContent = S.bmiAsc ? 'เรียงจากมากไปน้อย' : 'เรียงจากน้อยไปมาก';
+  const T = $('tBmi');
+  if (!has) {
+    $('bNote').textContent = 'BMI เป็นข้อมูลสุขภาพ จึงไม่ได้เผยแพร่ในเว็บนี้ เลือกไฟล์ CSV ที่ export จาก ThaiSook ในเครื่องของคุณเพื่อดู ไฟล์จะถูกอ่านในเบราว์เซอร์นี้เท่านั้น ไม่ถูกส่งออกไปที่ใด';
+    T.tHead.replaceChildren(); T.tBodies[0].replaceChildren(); return;
+  }
+  const L = S.bmi.filter((q) => S.group === 'all' || q.short === S.group)
+    .sort((a, b) => (S.bmiAsc ? a.bmi - b.bmi : b.bmi - a.bmi) || a.name.localeCompare(b.name, 'th'));
+  $('bNote').textContent = `${S.group === 'all' ? 'ทุกฝ่าย' : S.group} · ${fmt(L.length)} คน · เรียง BMI ล่าสุดจาก${S.bmiAsc ? 'น้อยไปมาก' : 'มากไปน้อย'} · BMI ล่าสุดคำนวณจากน้ำหนักที่บันทึกครั้งล่าสุดและส่วนสูง ถ้าไม่เคยบันทึกน้ำหนักใช้ BMI เริ่มต้น · ข้อมูลจากไฟล์ในเครื่องนี้ ไม่ได้เผยแพร่`;
+  const line = (cells, tag) => { const tr = document.createElement('tr'); cells.forEach((t, i) => { const c = document.createElement(tag); c.textContent = t; if (i !== 1 && i !== 2) c.className = 'n'; if (i === 3) c.style.fontWeight = 600; tr.append(c); }); return tr; };
+  T.tHead.replaceChildren(line(['#', 'ชื่อ-นามสกุล', 'groupName', 'BMI ล่าสุด', 'BMI เริ่มต้น', 'เปลี่ยนแปลง', 'วันที่บันทึกน้ำหนักล่าสุด'], 'th'));
+  T.tBodies[0].replaceChildren(...L.map((q, i) => {
+    const d = q.start ? +(q.bmi - q.start).toFixed(1) : null;
+    return line([i + 1, q.name, q.group, q.bmi.toFixed(1), q.start ? q.start.toFixed(1) : '–', d === null ? '–' : d === 0 ? '0.0' : (d > 0 ? '+' : '−') + Math.abs(d).toFixed(1), q.day ? thDate(q.day) : '–'], 'td');
+  }));
+}
+$('bPick').onclick = () => $('file').click();
+$('bOrder').onclick = () => { S.bmiAsc = !S.bmiAsc; renderBmi(); };
+
 // ---------- M-MAN team tab: total steps ranking + people at >= 7,000 on every day ----------
 function mmanData() {
   const R = computeMission(MMAN);
@@ -1276,6 +1333,7 @@ function renderTab() {
   if (!S.M) return;
   if (S.tab === 'nstda') renderNstda();
   else if (S.tab === 'mman') renderMman();
+  else if (S.tab === 'bmi') renderBmi();
   else if (MISSIONS[S.tab]) renderMission();
   else if (S.tab === 'diagnostic') renderDiag(S.M);
   else if (S.tab === 'predictive') renderPred(S.M);
@@ -1286,7 +1344,7 @@ function setTab(t) {
   S.tab = validTab(t) ? t : DEFAULT_TAB;
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
   const isM = !!MISSIONS[S.tab];
-  document.querySelectorAll('.ov-only').forEach((el) => el.classList.toggle('hidden', isM || S.tab === 'nstda' || S.tab === 'mman'));
+  document.querySelectorAll('.ov-only').forEach((el) => el.classList.toggle('hidden', isM || S.tab === 'nstda' || S.tab === 'mman' || S.tab === 'bmi'));
   if (history.replaceState) history.replaceState(null, '', S.tab === DEFAULT_TAB ? location.pathname + location.search : '#' + S.tab);
   if (!S.M) return;
   for (const [k, id] of Object.entries(PANELS)) $(id).classList.toggle('hidden', k !== S.tab);
